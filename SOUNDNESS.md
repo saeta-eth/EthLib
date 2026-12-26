@@ -15210,7 +15210,7 @@ The model also passes one builder of the list from run to run.
 A client can instead give each transaction its own builder and join the records in block order.
 The join keeps every accessed address and collects the read keys and the changes at each position.
 Only when the builder produces the list does it omit a read key that has a change anywhere in the block.
-For example, suppose transactions read a slot at positions 1 and 3 and change it at position 2.
+For example, suppose the transactions at positions 1 and 3 read a slot and the one at position 2 changes it.
 The list shows only the change at 2.
 
 After the system calls at position 0, the two models give the same transaction output or the same error for any claimed list (`applyTransactionsWithSeparateBuilders_eq`, `Execution/Proofs/Blocks/JoinedAccessList.lean`).

@@ -9,9 +9,12 @@ Each transaction records its own reads and changes, and the records are joined i
 
 EIP-7928 gives no algorithm for parallel runs, so this join is a model of what a client may do.
 
-Positions: [EIP-7928, BlockAccessIndex Assignment and Recording Semantics by Change Type][bal].
+Positions: [EIP-7928, BlockAccessIndex Assignment][index].
 
-[bal]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7928.md#blockaccessindex-assignment
+Reads and changes: [EIP-7928, Recording Semantics by Change Type][recording].
+
+[index]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7928.md#blockaccessindex-assignment
+[recording]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7928.md#recording-semantics-by-change-type
 -/
 
 @[expose] public section
@@ -35,7 +38,9 @@ def combineRecord (earlier later : AccountRecord) : AccountRecord :=
     nonceChanges := earlier.nonceChanges ∪ later.nonceChanges
     codeChanges := earlier.codeChanges ∪ later.codeChanges }
 
-/-- Join a builder whose changes are all at earlier positions with a later one, at its position. -/
+/-- Add the records of an earlier builder to a later one, which keeps its position and state.
+
+The proofs use it only when every change of the earlier builder is at an earlier position. -/
 def combine (earlier later : AccessListBuilder) : AccessListBuilder :=
   -- An address with no changes still contributes an entry.
   { later with accounts := earlier.accounts ∪ later.accounts.map fun address record =>
@@ -77,7 +82,9 @@ private theorem combineRecord_getD (r s : AccountRecord) (k : Bytes32) :
 
 /-! ## Positions in a prefix
 
-A slot that loses its last change leaves the map of changes. -/
+The changes of a prefix are all at positions below a bound.
+
+A slot that loses its last change leaves the map of changes, so no slot holds an empty map. -/
 
 private def KeysBelow {α : Type} (n : Nat) (m : Std.ExtTreeMap BlockAccessIndex α) : Prop :=
   ∀ j : BlockAccessIndex, n ≤ j.toNat → m[j]? = none
@@ -105,7 +112,7 @@ private theorem bounded_init (s : BlockState) : ChangesBelow 0 (.init s) := by
   intro a
   constructor <;> simp [init, KeysBelow]
 
-/-- The second builder contains the prefix and the first builder's records at this position. -/
+/-- The joined builder is the prefix plus the fresh builder's records at this position. -/
 private structure Joined (p : AccessListBuilder) (i : BlockAccessIndex)
     (b c : AccessListBuilder) : Prop where
   index : b.blockAccessIndex = i
@@ -357,7 +364,7 @@ private theorem bounded_start {fork : Fork} {env : BlockEnvironment fork} {paren
     {s : BlockState} {started : BodyState}
     (h : startSystemCalls env parent (.init s) = .ok started) :
     ChangesBelow 1 started.accessListBuilder := by
-  -- Both calls share position zero, so keep the first call's records for the second.
+  -- Both system calls share position 0 and one builder, so the bound holds after each.
   obtain ⟨mid, first, skipFirst, second, skipSecond⟩ := startSystemCalls_eq_ok h
   have step {x y : BodyState} {tx : TransactionState}
       (same : Joined (init s) 0 x.accessListBuilder x.accessListBuilder)
@@ -392,7 +399,7 @@ variable {fork : Fork} {env : BlockEnvironment fork} {pre : State} {bal : BlockA
 private theorem exceptRel_refl {α ε : Type} (x : Except ε α) : ExceptRel Eq x x := by
   cases x <;> rfl
 
-/-- The run with a fresh builder gives the ordered output once its records join the prefix. -/
+/-- A run with a fresh builder gives the shared output once its records join the prefix. -/
 private theorem applyTransaction_combine (env : BlockEnvironment fork) (index : Nat)
     (before : BodyOutput fork) (tx : Transaction)
     -- The position fits in 32 bits.
@@ -455,13 +462,13 @@ def applyTransactionsWithSeparateBuilders (env : BlockEnvironment fork) (pre : S
       let next ← applyTransaction env index { before with body := fresh } tx
       return (next, next.body.accessListBuilder :: builders))
     (initial, [])
-  -- Keep the grouped calls at position zero, then add each transaction in order.
+  -- Start from the records of the system calls at position 0, then add each transaction in order.
   let joined := builders.reverse.foldl AccessListBuilder.combine body.accessListBuilder
   return { output with body := { output.body with accessListBuilder := joined } }
 
-/-- A fold can defer a computation to the end if each step preserves the result and invariant. -/
+/-- Two folds agree when each step commutes with a final computation and keeps an invariant. -/
 private theorem fold_zipIdx {α β γ ε : Type}
-    -- The outputs of the first fold give those of the second by a final computation.
+    -- A final computation from the first accumulator to the second, and an invariant at each index.
     (finish : α → β) (P : Nat → β → Prop)
     -- Both steps take an element and its index.
     (f : α → γ × Nat → Except ε α) (g : β → γ × Nat → Except ε β)
@@ -492,11 +499,11 @@ private theorem fold_zipIdx {α β γ ε : Type}
 
 /-- Separate builders give the same output as the shared builder, including all its records. -/
 theorem applyTransactionsWithSeparateBuilders_eq
-    -- The block states before and after the system calls, and the transactions in order.
+    -- The state before the system calls, the parent hash, the body after them, the transactions.
     {s : BlockState} {parent : Hash32} {started : BodyState} {transactions : List Transaction}
     -- Every transaction position fits in 32 bits.
     (fits : transactions.length < 2 ^ 32)
-    -- The initial records come from the calls grouped at position zero.
+    -- The initial records come from the system calls at position 0.
     (start : startSystemCalls env parent (.init s) = .ok started) :
     -- The runs on any claimed list give equal outputs or the same error.
     applyTransactionsWithSeparateBuilders env pre bal started transactions =
@@ -527,18 +534,18 @@ theorem applyTransactionsWithSeparateBuilders_eq
     refine ⟨?_, ok⟩
     simpa [finish, List.foldl_append, input, current] using eq
 
-/-- Run with separate builders and give the remaining calls the state from the claimed list. -/
+/-- Run with separate builders, and give the steps after the transactions the state of the list. -/
 def runTransactionsWithSeparateBuilders (pre : State) (bal : BlockAccessList)
     (transactions : List Transaction) (env : BlockEnvironment fork) (body : BodyState) :
     Except BlockError (BodyOutput fork) := do
   let output ← applyTransactionsWithSeparateBuilders env pre bal body transactions
-  -- As in the client model, apply the claim through the last transaction.
+  -- As with the shared builder, apply the claim through the position of the last transaction.
   let state := applyAccessList pre (bal.upTo (UInt32.ofNat transactions.length))
   return { output with body := { output.body with
     blockState := { preState := state, accountWrites := ∅, storageWrites := ∅
                     codeWrites := ∅, storageClears := ∅ } } }
 
-/-- From Glamsterdam, a client with separate builders validates each block as the shared model. -/
+/-- From Glamsterdam, a client with separate builders validates a block as the shared model does. -/
 theorem stateTransitionBy_separateBuilders (hFork : .glamsterdam ≤ fork) (chain : BlockChain)
     (block : Block fork Transaction) (checkSeal : Bool) (bal : BlockAccessList)
     -- Every transaction position fits in 32 bits.
