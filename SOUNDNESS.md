@@ -3985,7 +3985,7 @@ For a state with a root, the answer follows `servesAccountRange`, the rule for a
 The function takes its accounts from `accountRangeWanted`, the list of that rule, so this holds largely by construction.
 The rule leaves the proof to the range check above.
 The function answers every request from such a state (`accountRangeOfState_ok`, same file).
-`stateRoot_exists_ok` gives every state a root, so with it the function answers every request.
+Every state has a root (`stateRoot_exists_ok`, `Execution/Proofs/State/Root.lean`), so the function answers every request from any state.
 If its root is the root of the request, the range check accepts the answer (`verifyAccountRange_accountRangeOfState`, same file).
 The check then says whether the state has more accounts after those sent.
 It does not read the limit hash, so only the rule covers that hash.
@@ -4052,7 +4052,7 @@ Repeated keys count separately and appear in request order (`accountProof_agree`
 The method requires a node to take at least 1024 keys, and lets it limit the number above that.
 So the limit of 1024 is a choice of EthLib, the least that the method allows.
 
-Construction alone gives no guarantee about a root supplied by the caller.
+That the node gives an answer says nothing about the root that the caller checks it against.
 `verify_ofState` (`Execution/Proofs/State/AccountProofOfState.lean`) proves that the answer passes the check against the root of the same state unless the hash collides.
 The check reports the account present exactly when the state has it, and, for a present account, each slot set exactly when its word is not zero.
 The theorem does not assume distinct key hashes.

@@ -647,13 +647,13 @@ private theorem root_exists_of_mapM {α ε : Type} (hash : ByteArray → Hash32)
     (fun entry h => Nat.ne_of_gt (bounds entry h).2.1)
   exact ⟨digest, entries, made, hroot⟩
 
-/-- Every storage map has a root, including a map with explicit zero words. -/
+/-- Every storage map has a root; its zero words have no entry in the trie. -/
 theorem storageRoot_exists_ok (hash : ByteArray → Hash32) (storage : Std.ExtTreeMap Bytes32 U256) :
     ∃ digest, storageRoot hash storage = .ok digest := by
   simp only [storageRoot_eq_ok_iff, storageEntries]
   apply root_exists_of_mapM
   rintro ⟨key, word⟩ _
-  -- Every word, zero included, has a nonempty encoding of at most 33 bytes.
+  -- Every word that reaches the trie has a nonempty encoding of at most 33 bytes.
   obtain ⟨bytes, encoded, bound⟩ := encode_scalar_exists_ok _ word.isLt
   refine ⟨(⟨key.toArray⟩, bytes), ?_, by simp [ByteArray.size], one_le_encode_size _ _ encoded,
     Nat.lt_of_le_of_lt bound (by decide)⟩
@@ -665,7 +665,8 @@ theorem storageRoot_exists_ok (hash : ByteArray → Hash32) (storage : Std.ExtTr
 
 Each of the four fields takes at most 33 bytes: a prefix byte and at most 32 bytes.
 
-The list prefix takes at most 9 bytes: a byte and a length below `2^64`. -/
+The list prefix takes at most 9 bytes, the bound for any list: a byte and a length below `2^64`.
+-/
 theorem encodeAccount_exists_ok (account : Account) (storageHash : Hash32) :
     ∃ bytes, encodeAccount account storageHash = .ok bytes ∧ bytes.size ≤ 4 * 33 + 9 := by
   have hash_encodes (h : Hash32) : ∃ e, Codec.encode h = .ok e ∧ e.size ≤ 33 := by
