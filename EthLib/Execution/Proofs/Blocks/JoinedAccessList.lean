@@ -545,7 +545,7 @@ def runTransactionsWithSeparateBuilders (pre : State) (bal : BlockAccessList)
     blockState := { preState := state, accountWrites := ∅, storageWrites := ∅
                     codeWrites := ∅, storageClears := ∅ } } }
 
-/-- From Glamsterdam, a client with separate builders validates a block as the shared model does. -/
+/-- From Glamsterdam, separate builders give the same block transition as the shared builder. -/
 theorem stateTransitionBy_separateBuilders (hFork : .glamsterdam ≤ fork) (chain : BlockChain)
     (block : Block fork Transaction) (checkSeal : Bool) (bal : BlockAccessList)
     -- Every transaction position fits in 32 bits.
