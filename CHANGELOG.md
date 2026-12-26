@@ -7416,6 +7416,11 @@ Not yet released.
 
 ### Additions
 
+- In Lean, `Message.boundedReceipts` (new, `Execution/Network/Message.lean`) builds a Receipts answer from the request ID, first index, block hashes and stored lists.
+  From eth/70 the answer passes `receiptsResponse` and encodes to at most 10 MiB before Snappy compression (`receiptsResponse_boundedReceipts` and `encode_boundedReceipts`, new, `Execution/Proofs/Network/Message.lean`).
+  A complete answer of exactly 10 MiB keeps the flag clear.
+  Only the last list can be partial.
+  If each remaining receipt fits alone with its request ID and framing, repeated requests for the block recover the requested suffix (`boundedReceipts_reconstruct`, new, same file).
 - In Lean, `storageRangesOfState` (new, `Execution/Network/SnapServing.lean`) builds the ranges and proof of a node's answer to GetStorageRanges (0x02) of snap.md from a state ([#7368](https://github.com/ethereum/EthLib/pull/7368)).
   A node answers every request from every state and follows the serving rule (`storageRangesOfState_ok` and `servesStorageRanges_storageRangesOfState`, new, `Execution/Proofs/Network/SnapServing.lean`).
   A different root or any missing account gives no ranges and no proof, even if the account comes after the byte limit (`storageRangesOfState_missing` for the account case).

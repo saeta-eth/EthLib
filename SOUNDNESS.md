@@ -5473,6 +5473,23 @@ The rule does not bound the size of the response itself, which is a limit of the
 `receiptsResponse_of_fits` states that a set flag fails when that message fits in 10 MiB, and `receiptsResponse_serveReceipts` that, from eth/70, every prefix of the complete answer passes with the flag clear.
 A cut last list may be empty, and a first index past the end of the first list leaves that list empty; the sources say nothing of either case.
 
+From eth/70, `Message.boundedReceipts` (`Execution/Network/Message.lean`) builds a size-limited answer.
+The answer passes the rule and encodes to at most 10 MiB before Snappy compression (`receiptsResponse_boundedReceipts` and `encode_boundedReceipts`, `Execution/Proofs/Network/Message.lean`).
+The size includes the request ID, the flag and the RLP list prefixes.
+It excludes the message ID.
+A complete answer that fits goes out whole with the flag clear, even at exactly 10 MiB (`boundedReceipts_of_fits`).
+If adding the first remaining receipt of a block would exceed 10 MiB, the constructor stops before that block with the flag clear.
+The caller can stop earlier between blocks to respect the recommended soft limit of 2 MiB.
+
+A set flag from the constructor means the last list contains at least one receipt and lacks at least one.
+The next request skips the whole blocks and advances the index of the last block by the number of receipts sent for it.
+Only the first requested block starts at the original index.
+With the same stored lists, the next request starts at the missing tail and keeps all later available lists (`boundedReceipts_resume`).
+If the next receipt fits alone in the new answer, the constructor sends it (`boundedReceipts_progress`).
+For one stored block, `boundedReceipts_reconstruct` shows that a finite sequence of answers recovers the requested suffix in order.
+Each remaining receipt must fit alone with the request ID chosen for its index.
+The 10 MiB limit does not bound the memory used to encode candidate answers.
+
 `receiveReceiptsPart` (`Execution/Network/Receipts.lean`) is the side of the node that asks for a list in parts.
 It holds the receipts of a block received so far, each with the size of its encoding in the answer, and adds each new part after them.
 The sizes are those that `receiptSizes` reads from the answer, and the rule trusts them, as `checkPartialReceipts` does.
