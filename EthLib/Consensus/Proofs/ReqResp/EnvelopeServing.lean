@@ -22,6 +22,8 @@ That answer is a valid response when two facts hold of the chain.
 Its slots increase, and each bid builds on the payload of the block before it, or on what it does.
 
 By root, a node answers with held envelopes at requested roots, which passes the check by root.
+
+A backfilled envelope that passes its check is a payload of a chain with its block, then the next.
 -/
 
 @[expose] public section

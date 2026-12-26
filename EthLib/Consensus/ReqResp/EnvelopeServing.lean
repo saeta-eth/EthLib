@@ -19,6 +19,8 @@ It serves none that the chain skipped.
 
 By root, a node serves any envelope it holds at a requested root, on its chain or not.
 
+Below the weak subjectivity checkpoint, a node checks each envelope it backfills without a state.
+
 [EIP-7732] adds the payload envelopes.
 
 The Gloas networking specification gives these rules in two sections.
