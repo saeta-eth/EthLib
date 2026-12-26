@@ -12342,6 +12342,8 @@ touched dencun EthLib.Consensus.verifyAndNotify
 touched pectra EthLib.Consensus.verifyAndNotify
 touched fusaka EthLib.Consensus.verifyAndNotify
 touched glamsterdam EthLib.Consensus.verifyAndNotify
+characterized glamsterdam EthLib.Consensus.verifyBackfilledExecutionPayloadEnvelope
+characterized glamsterdam EthLib.Consensus.verifyBackfilledExecutionPayloadEnvelopeSignature
 touched phase0 EthLib.Consensus.verifyBlobSidecarInclusionProof
 touched altair EthLib.Consensus.verifyBlobSidecarInclusionProof
 touched bellatrix EthLib.Consensus.verifyBlobSidecarInclusionProof

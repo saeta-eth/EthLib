@@ -2,6 +2,7 @@ module
 
 public import EthLib.Consensus.ForkChoice.Store
 public import EthLib.Consensus.ReqResp.Serving
+public import EthLib.Consensus.Transition.Execution
 
 /-!
 # `Consensus.ReqResp.EnvelopeServing`
@@ -17,6 +18,8 @@ By range, a node serves the payloads that its chain builds on and that of a full
 It serves none that the chain skipped.
 
 By root, a node serves any envelope it holds at a requested root, on its chain or not.
+
+Below the weak subjectivity checkpoint, a node checks each envelope it backfills without a state.
 
 [EIP-7732] adds the payload envelopes.
 
@@ -106,5 +109,84 @@ def serveEnvelopesByRoot {config : Config} (held : List ResponseEnvelope)
   request.data.toList.filterMap fun root =>
     -- Serve the first held envelope at this root, if any.
     held.find? fun envelope => envelope.beaconBlockRoot == root
+
+/-! ## Envelopes below the weak subjectivity checkpoint -/
+
+variable {preset : Preset} {fork : Base.Fork}
+
+/-- Why a payload envelope fails backfill. -/
+inductive EnvelopeBackfillError where
+  /-- A block root, a requests root or the bytes of the requests could not be computed. -/
+  | ssz (error : Serialization.Ssz.Err)
+  /-- The bid of the next block does not build on this payload. -/
+  | skippedPayload
+  /-- The envelope disagrees with the block or its bid. -/
+  | blockMismatch
+  /-- The execution engine rejects the block hash. -/
+  | invalidBlockHash
+  deriving Repr
+
+/-- Check the envelope of a block below the weak subjectivity checkpoint, without its state.
+
+The caller supplies the block and its child in the canonical chain; this check does not link them.
+
+The signature check is separate because a later state can lack the original builder's key. -/
+def verifyBackfilledExecutionPayloadEnvelope (engine : ExecutionEngine preset fork)
+    (gloas : .glamsterdam ≤ fork) (block nextBlock : BeaconBlock preset fork)
+    (envelope : ExecutionPayloadEnvelope preset fork) : Except EnvelopeBackfillError Unit := do
+  let payload := envelope.payload
+  -- The next bid builds on this payload, even when slots between the blocks are empty.
+  ensure ((nextBlock.body.signedExecutionPayloadBid gloas).message.parentBlockHash =
+    payload.blockHash) .skippedPayload
+  -- The envelope matches the block and its bid, field by field.
+  let blockRoot ← (Serialization.Ssz.SszType.hashTreeRoot block).mapError .ssz
+  let bid := (block.body.signedExecutionPayloadBid gloas).message
+  ensure (envelope.builderIndex = bid.builderIndex) .blockMismatch
+  ensure (payload.gasLimit = bid.gasLimit) .blockMismatch
+  ensure (payload.slotNumber gloas = block.slot) .blockMismatch
+  ensure (envelope.beaconBlockRoot = blockRoot) .blockMismatch
+  ensure (envelope.parentBeaconBlockRoot = block.parentRoot) .blockMismatch
+  ensure (payload.prevRandao = bid.prevRandao) .blockMismatch
+  ensure (payload.blockHash = bid.blockHash) .blockMismatch
+  ensure (payload.parentHash = bid.parentBlockHash) .blockMismatch
+  let requestsRoot ←
+    (Serialization.Ssz.SszType.hashTreeRoot envelope.executionRequests).mapError .ssz
+  ensure (requestsRoot = bid.executionRequestsRoot) .blockMismatch
+  -- The engine checks the block hash with the parent beacon root and the encoded requests.
+  let requests ← (getExecutionRequestsList envelope.executionRequests).mapError .ssz
+  ensure (engine.isValidBlockHash payload (fun _ => envelope.parentBeaconBlockRoot)
+    (fun _ => requests) = true) .invalidBlockHash
+
+/-- Check the signature of a backfilled envelope when the state identifies the signer.
+
+The state is at or after the block.
+
+[EIP-7732] allows a different builder to take the same index.
+
+[EIP-7732]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7732.md#builder-index-reuse
+-/
+def verifyBackfilledExecutionPayloadEnvelopeSignature (config : Config) (checks : SignatureChecks)
+    (state : BeaconState preset fork) (gloas : .glamsterdam ≤ fork)
+    (block : BeaconBlock preset fork) (signed : SignedExecutionPayloadEnvelope preset fork) :
+    Except TransitionError Unit := do
+  let index := signed.message.builderIndex
+  let epoch := computeEpochAtSlot preset block.slot
+  -- Use the builder domain at the epoch of the block, even if the state is from a later epoch.
+  let check := fun key => do
+    let domain ← liftSsz (computeDomain config DOMAIN_BEACON_BUILDER
+      (config.computeForkVersion epoch) state.genesisValidatorsRoot)
+    let root ← liftSsz (computeSigningRoot signed.message domain)
+    ensure (checks.verify key (bytesOfVector root) signed.signature = true)
+      (.invalidEnvelopeSignature index signed.message.beaconBlockRoot)
+  -- For a self-build, the proposer of this block signed the envelope.
+  if index = BUILDER_INDEX_SELF_BUILD then
+    let proposer ← liftAccessor (getValidator state block.proposerIndex)
+    check proposer.pubkey
+  else
+    -- A missing builder or a deposit at or after the block epoch leaves the signer unknown.
+    match (state.builders gloas).data[index.toNat]? with
+    | none => pure ()
+    | some builder =>
+      if builder.depositEpoch < epoch then check builder.pubkey else pure ()
 
 end EthLib.Consensus

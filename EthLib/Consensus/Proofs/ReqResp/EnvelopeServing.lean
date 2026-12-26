@@ -22,6 +22,8 @@ That answer is a valid response when two facts hold of the chain.
 Its slots increase, and each bid builds on the payload of the block before it, or on what it does.
 
 By root, a node answers with held envelopes at requested roots, which passes the check by root.
+
+A backfilled envelope that passes its check is a payload of a chain with its block, then the next.
 -/
 
 @[expose] public section
@@ -279,5 +281,118 @@ theorem exists_mem_serveEnvelopesByRoot_iff {config : Config} {root : Root}
     have firstMatches : first.beaconBlockRoot = root := by simpa using List.find?_some found
     exact ⟨first, List.mem_filterMap.mpr ⟨root, Array.mem_toList_iff.mpr requested, found⟩,
       firstMatches⟩
+
+/-! ## Envelopes below the weak subjectivity checkpoint -/
+
+open EthLib.Serialization.Ssz.SszType
+
+variable {preset : Preset} {fork : Base.Fork} {gloas : .glamsterdam ≤ fork}
+  {config : Config} {checks : SignatureChecks} {state : BeaconState preset fork}
+  {engine : ExecutionEngine preset fork} {block nextBlock : BeaconBlock preset fork}
+  {envelope : ExecutionPayloadEnvelope preset fork}
+  {signed : SignedExecutionPayloadEnvelope preset fork}
+
+/-- A backfilled envelope passes exactly when the next bid, the block and the engine agree. -/
+theorem verifyBackfilledExecutionPayloadEnvelope_ok_iff :
+    -- The check passes.
+    verifyBackfilledExecutionPayloadEnvelope engine gloas block nextBlock envelope = .ok () ↔
+      let payload := envelope.payload
+      let bid := (block.body.signedExecutionPayloadBid gloas).message
+      -- The next bid builds on this payload.
+      (nextBlock.body.signedExecutionPayloadBid gloas).message.parentBlockHash =
+        payload.blockHash ∧
+      -- The envelope names the builder, gas limit and slot of the block and its bid.
+      envelope.builderIndex = bid.builderIndex ∧ payload.gasLimit = bid.gasLimit ∧
+      payload.slotNumber gloas = block.slot ∧
+      -- It names the block by its root, and the parent of the block.
+      hashTreeRoot block = .ok envelope.beaconBlockRoot ∧
+      envelope.parentBeaconBlockRoot = block.parentRoot ∧
+      -- It carries the RANDAO mix and both execution hashes of the bid.
+      payload.prevRandao = bid.prevRandao ∧ payload.blockHash = bid.blockHash ∧
+      payload.parentHash = bid.parentBlockHash ∧
+      -- The bid commits to the root of its requests.
+      hashTreeRoot envelope.executionRequests = .ok bid.executionRequestsRoot ∧
+      -- The engine accepts the block hash with the parent beacon root and the encoded requests.
+      ∃ requests, getExecutionRequestsList envelope.executionRequests = .ok requests ∧
+        engine.isValidBlockHash payload (fun _ => envelope.parentBeaconBlockRoot)
+          (fun _ => requests) = true := by
+  simp only [verifyBackfilledExecutionPayloadEnvelope, bind_ok_iff, exists_const, ensure_ok_iff,
+    mapError_ok_iff]
+  constructor
+  · rintro ⟨link, _, rooted, builder, gas, slot, rfl, parent, randao, hash, parentHash, _,
+      requestsRooted, rfl, requests, encoded, valid⟩
+    exact ⟨link, builder, gas, slot, rooted, parent, randao, hash, parentHash, requestsRooted,
+      requests, encoded, valid⟩
+  · rintro ⟨link, builder, gas, slot, rooted, parent, randao, hash, parentHash, requestsRooted,
+      requests, encoded, valid⟩
+    exact ⟨link, _, rooted, builder, gas, slot, rfl, parent, randao, hash, parentHash, _,
+      requestsRooted, rfl, requests, encoded, valid⟩
+
+/-- Backfill rejects a payload that the next block skips. -/
+theorem verifyBackfilledExecutionPayloadEnvelope_of_skipped
+    (skipped : (nextBlock.body.signedExecutionPayloadBid gloas).message.parentBlockHash ≠
+      envelope.payload.blockHash) :
+    verifyBackfilledExecutionPayloadEnvelope engine gloas block nextBlock envelope =
+      .error .skippedPayload := by
+  simp only [verifyBackfilledExecutionPayloadEnvelope, ensure, ite_eq_right skipped, error_bind]
+
+/-- A backfilled envelope gives the slot, the root and the two hashes that its block fixes. -/
+theorem ofBlock_eq_ok_ofSigned_of_verifyBackfilledExecutionPayloadEnvelope
+    (accepted :
+      verifyBackfilledExecutionPayloadEnvelope engine gloas block nextBlock signed.message =
+        .ok ()) :
+    ResponseEnvelope.ofBlock gloas block = .ok (ResponseEnvelope.ofSigned gloas signed) := by
+  obtain ⟨-, -, -, slot, rooted, -, -, hash, parentHash, -⟩ :=
+    verifyBackfilledExecutionPayloadEnvelope_ok_iff.mp accepted
+  rw [ResponseEnvelope.ofBlock_eq_ok_iff, ResponseEnvelope.ofSigned_eq]
+  exact ⟨_, rooted, by rw [slot, hash, parentHash]⟩
+
+/-- A backfilled payload belongs to any chain that holds its block followed by the next block. -/
+theorem mem_chainPayloads_of_verifyBackfilledExecutionPayloadEnvelope
+    {committed : List ResponseEnvelope} {next : ResponseEnvelope} {headStatus : PayloadStatus}
+    -- Backfill accepts the envelope.
+    (accepted :
+      verifyBackfilledExecutionPayloadEnvelope engine gloas block nextBlock signed.message =
+        .ok ())
+    -- The next block fixes the entry after that of the envelope.
+    (second : ResponseEnvelope.ofBlock gloas nextBlock = .ok next)
+    -- The entry of the envelope, which its block fixes, comes right before that entry.
+    (adjacent : [ResponseEnvelope.ofSigned gloas signed, next] <:+: committed) :
+    -- The payload belongs to the chain for any status of its head.
+    ResponseEnvelope.ofSigned gloas signed ∈ chainPayloads headStatus committed := by
+  obtain ⟨link, -⟩ := verifyBackfilledExecutionPayloadEnvelope_ok_iff.mp accepted
+  obtain ⟨_, _, rfl⟩ := ResponseEnvelope.ofBlock_eq_ok_iff.mp second
+  exact mem_chainPayloads_iff.mpr (.inl ⟨_, adjacent, link⟩)
+
+/-- A backfilled signature must verify for a self-build or an identifiable original builder. -/
+theorem verifyBackfilledExecutionPayloadEnvelopeSignature_ok_iff :
+    -- A missing proposer is an error, but a missing builder leaves no key to check.
+    verifyBackfilledExecutionPayloadEnvelopeSignature config checks state gloas block signed =
+      .ok () ↔
+      -- Look up the signer at the index in the envelope for the epoch of the block.
+      let epoch := computeEpochAtSlot preset block.slot
+      let index := signed.message.builderIndex
+      -- The signature covers the whole message in the builder domain at the block epoch.
+      let verifies := fun key => ∃ domain root,
+        computeDomain config DOMAIN_BEACON_BUILDER (config.computeForkVersion epoch)
+          state.genesisValidatorsRoot = .ok domain ∧
+        computeSigningRoot signed.message domain = .ok root ∧
+        checks.verify key (bytesOfVector root) signed.signature = true
+      -- A self-build requires the proposer of this block.
+      if index = BUILDER_INDEX_SELF_BUILD then
+        ∃ proposer, getValidator state block.proposerIndex = .ok proposer ∧ verifies proposer.pubkey
+      -- Check a builder key only if its deposit predates the block epoch.
+      else ∀ builder, (state.builders gloas).data[index.toNat]? = some builder →
+        builder.depositEpoch < epoch → verifies builder.pubkey := by
+  unfold verifyBackfilledExecutionPayloadEnvelopeSignature
+  dsimp only
+  split
+  · simp only [bind_ok_iff, liftAccessor_ok, liftSsz_ok, ensure_ok_iff, exists_and_left]
+  · cases found : (state.builders gloas).data[signed.message.builderIndex.toNat]? with
+    | none => simp [pure, Except.pure]
+    | some builder =>
+      by_cases early : builder.depositEpoch < computeEpochAtSlot preset block.slot
+      · simp [early, bind_ok_iff, liftSsz_ok, ensure_ok_iff, exists_and_left]
+      · simp [early, pure, Except.pure]
 
 end EthLib.Consensus.Proofs.ReqResp.EnvelopeServing

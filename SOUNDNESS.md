@@ -93,7 +93,7 @@ The report itself also prints the number of rules at each fork.
 | dencun | 1554 | 104 |
 | pectra | 1581 | 104 |
 | fusaka | 1588 | 104 |
-| glamsterdam | 1700 | 111 |
+| glamsterdam | 1702 | 113 |
 <!-- end generated -->
 
 ### Merkle trees
@@ -5991,7 +5991,7 @@ That bid is the latest bid of the genesis state, and its parent hash is the late
 The bid of `BeaconBlock.genesis` (`Consensus/Containers/Block.lean`) names the zero hash twice.
 So a genesis state whose latest block hash is not zero does not name hashes of that bid.
 A store holds the blocks of one fork, so no theorem covers a chain that crosses into Gloas.
-A node that backfills also serves payloads of blocks below the anchor block, which no theorem covers.
+This store theorem stops at the anchor, even when the node also serves envelopes from below it.
 
 Each item in a range answer has a message that the store holds at its beacon block root, and that message names the same root.
 Above the anchor, the slot, the parent hash and the block hash of the item also agree with that message.
@@ -6003,6 +6003,30 @@ The store links the anchor state to the anchor block only by its state root, not
 So nothing justifies the comparison of those three fields at the anchor.
 A range answer carries only the four fields that a block fixes.
 So no theorem says that the rest of the served envelope, or its signature, is the one that the store holds.
+
+### Backfilling payload envelopes below the anchor
+
+A node [must check each Gloas envelope it backfills](https://github.com/ethereum/consensus-specs/blob/2c9db45badf116acf6b96fb256cdeb47c04a9b1a/specs/gloas/p2p-interface.md#L1555-L1635).
+The caller supplies the full block and its child in the canonical chain, which can be the anchor itself.
+`verifyBackfilledExecutionPayloadEnvelope` (`Consensus/ReqResp/EnvelopeServing.lean`) does not check that the child names the block as its parent, since the specification leaves that to the caller.
+The bid of the child must build on the payload.
+The envelope must match the slot, both beacon roots, both execution hashes, builder, gas limit, RANDAO mix and requests root.
+The execution engine must accept the block hash for this payload, parent beacon root and encoded requests.
+This check does not execute the payload.
+
+`verifyBackfilledExecutionPayloadEnvelope_ok_iff` (`Consensus/Proofs/ReqResp/EnvelopeServing.lean`) states these conditions.
+A passing envelope then gives the response fields that its block fixes (`ofBlock_eq_ok_ofSigned_of_verifyBackfilledExecutionPayloadEnvelope`, same file).
+When the entries of the two blocks are adjacent in a chain, its payloads include those fields (`mem_chainPayloads_of_verifyBackfilledExecutionPayloadEnvelope`, same file).
+The check cannot establish that the caller chose the canonical chain.
+No theorem connects storage of the signed envelope to a later range answer.
+
+A later state can have a different builder at the same index.
+`verifyBackfilledExecutionPayloadEnvelopeSignature` checks the signature separately using a state at or after the block.
+For a self-build it requires the key of the block proposer.
+Otherwise it checks the key at the builder index only if the entry exists and the deposit epoch is strictly before the block epoch.
+The signing domain uses the fork version at the block epoch and the genesis validators root of the supplied state.
+`verifyBackfilledExecutionPayloadEnvelopeSignature_ok_iff` (same proof file) states when the check passes for the supplied signature verifier.
+If the builder is unknown, success says nothing about the signature.
 
 ### Serving payload envelopes by root
 
