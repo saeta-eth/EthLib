@@ -3970,7 +3970,7 @@ With the state, `servesStorageRanges_of_some` states that the answer holds at mo
 Its ranges are whole, but the last one may stop early.
 It must hold a slot unless none is wanted, as the section asks.
 [StorageRanges (0x03)](https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/execution/snap.md#storageranges-0x03) has one list per account, so EthLib asks for the list of the first account, even an empty one.
-`servesStorageRanges_nil_of_some` states that a node with the state therefore never sends the empty reply, which the range check above reads as `noState`.
+For a nonempty request, a node with the requested state and all the requested accounts cannot send the empty reply under this rule (`servesStorageRanges_nil_of_some`).
 `length_le_of_servesStorageRanges` states that no answer holds more ranges than requested accounts, and `servesStorageRanges_wanted` that the wanted ranges themselves pass.
 `le_of_servesStorageRanges_single` states that a single account is never served below the starting hash.
 The prefix form above keeps the answer from skipping a slot after it.
@@ -4011,8 +4011,40 @@ A node reads a store that keeps accounts under their hashes, such as `FlatState`
 No theorem says that such a store gives this answer.
 No theorem covers the byte limit: an answer that always stops after one account would follow the rule too.
 No theorem states that the account past the limit hash goes after others, or that the entire state goes without a proof.
-No theorem states that a proof has no other node.
-EthLib builds no answer to GetStorageRanges.
+No theorem states that an AccountRange proof has no other node.
+
+`storageRangesOfState` (`Execution/Network/SnapServing.lean`) builds the answer to GetStorageRanges from a state.
+A state with a root suffices for every request (`storageRangesOfState_ok`, `Execution/Proofs/Network/SnapServing.lean`).
+The answer follows the serving rule above (`servesStorageRanges_storageRangesOfState`, same file).
+The node checks the requested root and requires every account hash to be present before it cuts the answer.
+A different root or a missing account anywhere gives no ranges and no proof (`storageRangesOfState_missing` for a missing account).
+An empty request also gives that reply.
+An account with no nonzero word has an empty range and counts as present if it is in the account map.
+
+For each account, `slotsByHash` (`Execution/Network/SnapServing.lean`) lists the nonzero words in order of the Keccak-256 hashes of their keys.
+A single account starts at the requested hash, inclusive.
+Several accounts start at zero, even if the response holds only one range.
+The limit hash binds no answer and is omitted from the arguments.
+EthLib counts the 32 bytes of each slot hash and the RLP encoding of its word.
+It excludes the proof and list framing, and keeps the slot that reaches or passes the soft byte limit.
+Even at zero bytes, the node sends empty ranges until it reaches a slot if one is wanted.
+When the root and all accounts are present, the serving theorem guarantees at least one slot if any is wanted.
+It does not specify the byte count.
+
+`storageRangesOfState_proof` (`Execution/Proofs/Network/SnapServing.lean`) identifies the exact proof of an answer with a last range at the requested root.
+If the last range is the whole trie, the proof is empty.
+Otherwise it contains the nodes of the path to the start and, when a slot was sent, the path to the last slot, with duplicates removed.
+Both paths belong to the last account served.
+For one account with a nonempty trie, a start past every slot gives one empty range with the proof of the start.
+This differs from the empty reply, which the check reads as `noState`.
+
+For a nonempty list of addresses present in the state, `verifyStorageRanges_storageRangesOfState` (same file) takes a request for their hashes at the state's root.
+It derives the ordered tries and the storage roots of all requested accounts from that state.
+The check accepts and says whether a slot follows the last one in the last account served (`moreStorageSlots`, same file).
+It can report the end of that trie even when the answer omits later accounts.
+Alternatively, a search returns two distinct inputs with the same Keccak-256 hash.
+These are two addresses of the state, two keys of nonzero slots of one requested account or two nodes of the proof.
+The results use no fork rule and assume no link between the state root and a canonical chain.
 
 An answer of `eth_getProof` (EIP-1186) is checked against a state root by `AccountProof.verify` (`Execution/State/AccountProof.lean`).
 It checks the account proof, then each slot proof against the storage root of the answer.
@@ -15575,9 +15607,9 @@ So an accepted answer with a proof and no entry shows that the trie has no key f
 An answer with no proof and no entry is the empty reply of a peer without the state, and it covers nothing.
 The refusal of an answer is no way out of these facts.
 The check accepts an honest answer, or a search returns a Keccak-256 collision.
-These theorems take a trie with the root, as a list of accounts sorted by hash, and not a state.
-For an AccountRange answer, `verifyAccountRange_accountRangeOfState` (`Execution/Proofs/Network/SnapServing.lean`) starts from a state.
-No theorem does so for a StorageRanges answer.
+The completeness theorems for individual tries take entries sorted by hash and the corresponding roots and boundary proofs.
+`verifyAccountRange_accountRangeOfState` and `verifyStorageRanges_storageRangesOfState` (`Execution/Proofs/Network/SnapServing.lean`) start from a state with the requested root.
+The storage result uses a nonempty request for accounts present in the state.
 An honest answer has the first entries from the requested hash on, with the proofs of that hash and of the last entry (`verifyAccountRange_complete` and `verifyStorageRanges_complete`, `Execution/Proofs/Network/SnapRangeComplete.lean`).
 If no key follows, it has only the proof of the requested hash (`verifyAccountRange_complete_nil` and `verifyStorageRanges_complete_nil`, same file).
 It can also be a whole trie with no proof (`verifyAccountRange_whole` and `verifyStorageRanges_whole`, same file).
