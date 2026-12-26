@@ -7416,8 +7416,8 @@ Not yet released.
 
 ### Additions
 
-- In Lean, `storageRangesOfState` (new, `Execution/Network/SnapServing.lean`) builds the ranges and proof of a GetStorageRanges answer from a state.
-  A node whose state has a root can answer every request and follows the serving rule (`storageRangesOfState_ok` and `servesStorageRanges_storageRangesOfState`, new, `Execution/Proofs/Network/SnapServing.lean`).
+- In Lean, `storageRangesOfState` (new, `Execution/Network/SnapServing.lean`) builds the ranges and proof of a node's answer to GetStorageRanges (0x02) of snap.md from a state ([#7368](https://github.com/ethereum/EthLib/pull/7368)).
+  A node answers every request from every state and follows the serving rule (`storageRangesOfState_ok` and `servesStorageRanges_storageRangesOfState`, new, `Execution/Proofs/Network/SnapServing.lean`).
   A different root or any missing account gives no ranges and no proof, even if the account comes after the byte limit (`storageRangesOfState_missing` for the account case).
   A single account starts at the requested hash, inclusive.
   Several accounts start at zero.

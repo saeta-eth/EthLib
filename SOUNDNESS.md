@@ -4014,7 +4014,7 @@ No theorem states that the account past the limit hash goes after others, or tha
 No theorem states that an AccountRange proof has no other node.
 
 `storageRangesOfState` (`Execution/Network/SnapServing.lean`) builds the answer to GetStorageRanges from a state.
-A state with a root suffices for every request (`storageRangesOfState_ok`, `Execution/Proofs/Network/SnapServing.lean`).
+Every state gives an answer to every request (`storageRangesOfState_ok`, `Execution/Proofs/Network/SnapServing.lean`).
 The answer follows the serving rule above (`servesStorageRanges_storageRangesOfState`, same file).
 The node checks the requested root and requires every account hash to be present before it cuts the answer.
 A different root or a missing account anywhere gives no ranges and no proof (`storageRangesOfState_missing` for a missing account).
@@ -4031,7 +4031,7 @@ Even at zero bytes, the node sends empty ranges until it reaches a slot if one i
 When the root and all accounts are present, the serving theorem guarantees at least one slot if any is wanted.
 It does not specify the byte count.
 
-`storageRangesOfState_proof` (`Execution/Proofs/Network/SnapServing.lean`) identifies the exact proof of an answer with a last range at the requested root.
+`storageRangesOfState_proof` (`Execution/Proofs/Network/SnapServing.lean`) gives the exact proof of every answer that has a range.
 If the last range is the whole trie, the proof is empty.
 Otherwise it contains the nodes of the path to the start and, when a slot was sent, the path to the last slot, with duplicates removed.
 Both paths belong to the last account served.

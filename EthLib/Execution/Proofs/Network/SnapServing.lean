@@ -505,9 +505,7 @@ theorem servesStorageRanges_storageRangesOfState {state : State} {held root star
           (·.filter fun entry => !decide (entry.hash.toList < start.toList)) else ranges) := by
       simp [storageRangesWanted, stored]
       split <;> rfl
-    have hlen : ranges.length = accounts.length := by
-      have h := length_storageRangesWanted wanted
-      split at h <;> simpa using h
+    have hlen : ranges.length = accounts.length := mapM_some_length stored
     cases ranges with
     | nil =>
       simp only [storageRangesOfState, hheld, ok_bind, ne_eq, not_true_eq_false,
@@ -561,28 +559,22 @@ private theorem storageEntries_small (storage : Std.ExtTreeMap Bytes32 U256) :
 private theorem short_slots {state : State} {accounts : List Hash32} {ranges : List Slots}
     (read : accounts.mapM (slotsByHash state) = some ranges) :
     ∀ range ∈ ranges, ∀ slot ∈ range, 1 ≤ slot.data.size ∧ slot.data.size ≤ 33 := by
-  induction accounts generalizing ranges with
-  | nil =>
-    simp at read
-    subst ranges
-    simp
-  | cons account accounts ih =>
-    cases head : slotsByHash state account <;> cases tail : accounts.mapM (slotsByHash state) <;>
-      simp [List.mapM_cons, head, tail] at read
-    subst ranges
-    rw [List.forall_mem_cons]
-    refine ⟨?_, ih tail⟩
-    unfold slotsByHash at head
-    cases found : state.accounts.keys.find? (fun a => keccak256 ⟨a.toArray⟩ == account) with
-    | none => simp [found] at head
-    | some a =>
-      obtain ⟨entries, encoded, small⟩ := storageEntries_small (state.storage.getD a ∅)
-      simp [found, encoded, Except.toOption] at head
-      rw [← head]
-      intro slot member
-      obtain ⟨entry, hentry, rfl⟩ := List.mem_map.mp
-        ((List.mergeSort_perm _ _).mem_iff.mp member)
-      exact small entry hentry
+  intro range member
+  -- Each range is the lookup of one requested account.
+  obtain ⟨index, atIndex⟩ := List.mem_iff_getElem?.mp member
+  rw [mapM_some_getElem? read] at atIndex
+  obtain ⟨account, -, head⟩ := Option.bind_eq_some_iff.mp atIndex
+  unfold slotsByHash at head
+  cases found : state.accounts.keys.find? (fun a => keccak256 ⟨a.toArray⟩ == account) with
+  | none => simp [found] at head
+  | some a =>
+    obtain ⟨entries, encoded, small⟩ := storageEntries_small (state.storage.getD a ∅)
+    simp [found, encoded, Except.toOption] at head
+    rw [← head]
+    intro slot member
+    obtain ⟨entry, hentry, rfl⟩ := List.mem_map.mp
+      ((List.mergeSort_perm _ _).mem_iff.mp member)
+    exact small entry hentry
 
 /-- A storage trie with short, nonempty values has proofs for both boundaries. -/
 private theorem storageRangeProof_ok (first : Hash32) (stored sent : Slots)
@@ -604,11 +596,14 @@ private theorem storageRangeProof_ok (first : Hash32) (stored sent : Slots)
         (getProof_of_prepareProof htrie _).symm.trans h
     exact ⟨_, bind_ok_iff.mpr ⟨trie, htrie, bind_ok_iff.mpr ⟨paths, hpaths, rfl⟩⟩⟩
 
-/-- A node with a rooted state answers every GetStorageRanges request. -/
-theorem storageRangesOfState_ok {state : State} {held : Hash32}
-    (hheld : stateRoot keccak256 state = .ok held)
+/-- A node answers every GetStorageRanges request, from every state. -/
+theorem storageRangesOfState_ok (state : State)
+    -- Take any request, also one for another root.
     (root : Hash32) (accounts : List Hash32) (start : Hash32) (bytes : Nat) :
+    -- The node gives an answer.
     ∃ answer, storageRangesOfState state root accounts start bytes = .ok answer := by
+  -- Every state has a root, here `held`.
+  obtain ⟨held, hheld⟩ := stateRoot_exists_ok keccak256 state
   simp only [storageRangesOfState, hheld, ok_bind]
   split
   · exact ⟨_, rfl⟩
@@ -627,22 +622,27 @@ theorem storageRangesOfState_ok {state : State} {held : Hash32}
 /-- A missing account anywhere in the request forces the empty reply. -/
 theorem storageRangesOfState_missing {state : State} {root start missing : Hash32}
     {accounts : List Hash32} {bytes : Nat}
-    -- The node has the requested state.
-    (hroot : stateRoot keccak256 state = .ok root)
     -- The request includes this hash.
     (asked : missing ∈ accounts)
     -- No address in the state has that hash.
     (absent : ∀ a ∈ state.accounts.keys, keccak256 ⟨a.toArray⟩ ≠ missing) :
     -- The answer has neither ranges nor proof.
     storageRangesOfState state root accounts start bytes = .ok ([], []) := by
-  obtain ⟨⟨slots, proof⟩, answer⟩ := storageRangesOfState_ok hroot root accounts start bytes
-  have served := servesStorageRanges_storageRangesOfState hroot answer
-  have none : slotsByHash state missing = none := by
+  obtain ⟨held, hheld⟩ := stateRoot_exists_ok keccak256 state
+  obtain ⟨⟨slots, proof⟩, answer⟩ := storageRangesOfState_ok state root accounts start bytes
+  have served := servesStorageRanges_storageRangesOfState hheld answer
+  have noSlots : slotsByHash state missing = none := by
     have : (state.accounts.keys.find? fun a => keccak256 ⟨a.toArray⟩ == missing) = none :=
       List.find?_eq_none.mpr fun a mem h => absent a mem (beq_iff_eq.mp h)
     simp [slotsByHash, this]
-  obtain ⟨rfl, rfl⟩ := (servesStorageRanges_of_none (storageRangesWanted_eq_none_iff.mpr
-    (.inr ⟨slotsByHash state, by simp, missing, asked, none⟩))).mp served
+  -- Another root and a missing account both leave nothing wanted.
+  have nothing : storageRangesWanted (fun asked => if asked = held then some (slotsByHash state)
+      else none) root accounts start = none := by
+    refine storageRangesWanted_eq_none_iff.mpr ?_
+    by_cases same : root = held
+    · exact .inr ⟨slotsByHash state, by simp [same], missing, asked, noSlots⟩
+    · exact .inl (by simp [same])
+  obtain ⟨rfl, rfl⟩ := (servesStorageRanges_of_none nothing).mp served
   exact answer
 
 /-! ## The storage tries of the requested accounts -/
@@ -792,6 +792,7 @@ private theorem no_more_of_whole {t : StorageTrie} (ordered : OrderedStorage t) 
 
 /-- The last range passes with its boundary paths, or the proof contains a collision. -/
 private theorem verify_storage_last (whole : List StorageTrie) (t : StorageTrie)
+    -- Take the requested start, the effective start, the later accounts and the bytes left.
     (start first : Hash32) (remaining : List Hash32) (bytes : Nat) {proof : List ByteArray}
     -- Only a single account uses the requested start.
     (hfirst : first = if (whole.map Prod.fst ++ t.1 :: remaining).length = 1 then start
@@ -800,6 +801,7 @@ private theorem verify_storage_last (whole : List StorageTrie) (t : StorageTrie)
     (before : ∀ entry ∈ whole, OrderedStorage entry)
     -- So does the last trie.
     (ordered : OrderedStorage t)
+    -- Take the slots sent from the last range.
     (sent : Slots)
     -- The node takes the first slots from the start up to the byte limit.
     (hsent : sent = slotsUpToBytes bytes ((storageRangeEntries t.2).filter fun entry =>
@@ -951,12 +953,10 @@ theorem verifyStorageRanges_storageRangesOfState {state : State} {root start : H
     rw [eq, List.map_append, List.map_append, List.map_cons, List.map_cons, moreStorageSlots_last]
     exact accepted
 
-/-- Only the last account served contributes proof nodes, exactly those on the two boundaries. -/
+/-- Only a partial last range has a proof: the paths to the start and to the last slot sent. -/
 theorem storageRangesOfState_proof {state : State} {root start : Hash32}
     {accounts : List Hash32} {bytes : Nat} {whole : List (List (RangeEntry ByteArray))}
     {sent : List (RangeEntry ByteArray)} {proof : List ByteArray}
-    -- The node holds the requested state.
-    (hroot : stateRoot keccak256 state = .ok root)
     -- The answer ends with the range in question.
     (answer : storageRangesOfState state root accounts start bytes =
       .ok (whole ++ [sent], proof)) :
@@ -973,6 +973,12 @@ theorem storageRangesOfState_proof {state : State} {root start : Hash32}
         ∃ paths, (ends.mapM fun hash => getProof keccak256
             { secured := false, data := stored.map fun entry => (⟨entry.hash.toArray⟩, entry.data) }
             ⟨hash.toArray⟩) = .ok paths ∧ proof = paths.flatten.eraseDups := by
+  -- An answer with a range comes from a state with the requested root.
+  obtain ⟨held, hroot⟩ := stateRoot_exists_ok keccak256 state
+  obtain rfl : held = root := Decidable.byContradiction fun other => by
+    simp only [storageRangesOfState, hroot, ok_bind, ne_eq, other, not_false_eq_true,
+      ↓reduceIte] at answer
+    simp [pure, Except.pure] at answer
   simp only [storageRangesOfState, hroot, ok_bind, ne_eq, not_true_eq_false, ↓reduceIte] at answer
   cases read : accounts.mapM (slotsByHash state) with
   | none => simp [read, pure, Except.pure] at answer

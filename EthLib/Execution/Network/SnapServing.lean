@@ -98,9 +98,9 @@ def storageRangeEntries (data : List (ByteArray × ByteArray)) : List (RangeEntr
 
 /-- The slots of the account under this hash, in trie order, or none for a missing account. -/
 def slotsByHash (state : State) (account : Hash32) : Option (List (RangeEntry ByteArray)) := do
-  -- An account without storage has an empty range.
+  -- Find the address whose hash is the requested account hash.
   let address ← state.accounts.keys.find? fun (a : Address) => keccak256 ⟨a.toArray⟩ == account
-  -- A word always encodes, so only the account lookup can fail.
+  -- An account without storage has an empty range, and a word always encodes.
   let entries ← (storageEntries (state.storage.getD address ∅)).toOption
   -- Sort the hashes, keeping each encoded word with its hash.
   return (storageRangeEntries entries).mergeSort fun a b => decide (a.hash.toList ≤ b.hash.toList)
