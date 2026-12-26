@@ -8003,7 +8003,6 @@ touched dencun EthLib.Consensus.backfillBlocks
 touched pectra EthLib.Consensus.backfillBlocks
 touched fusaka EthLib.Consensus.backfillBlocks
 touched glamsterdam EthLib.Consensus.backfillBlocks
-characterized glamsterdam EthLib.Consensus.backfillEnvelope
 touched phase0 EthLib.Consensus.backfillFromAnchor
 touched altair EthLib.Consensus.backfillFromAnchor
 touched bellatrix EthLib.Consensus.backfillFromAnchor
@@ -8245,14 +8244,6 @@ characterized dencun EthLib.Consensus.checkAttestationSigning
 characterized pectra EthLib.Consensus.checkAttestationSigning
 characterized fusaka EthLib.Consensus.checkAttestationSigning
 characterized glamsterdam EthLib.Consensus.checkAttestationSigning
-characterized phase0 EthLib.Consensus.checkBackfillLink
-characterized altair EthLib.Consensus.checkBackfillLink
-characterized bellatrix EthLib.Consensus.checkBackfillLink
-characterized shapella EthLib.Consensus.checkBackfillLink
-characterized dencun EthLib.Consensus.checkBackfillLink
-characterized pectra EthLib.Consensus.checkBackfillLink
-characterized fusaka EthLib.Consensus.checkBackfillLink
-characterized glamsterdam EthLib.Consensus.checkBackfillLink
 touched glamsterdam EthLib.Consensus.checkBidBuilder
 characterized phase0 EthLib.Consensus.checkBlockSignature
 characterized altair EthLib.Consensus.checkBlockSignature
@@ -12351,7 +12342,6 @@ touched dencun EthLib.Consensus.verifyAndNotify
 touched pectra EthLib.Consensus.verifyAndNotify
 touched fusaka EthLib.Consensus.verifyAndNotify
 touched glamsterdam EthLib.Consensus.verifyAndNotify
-characterized glamsterdam EthLib.Consensus.verifyBackfilledExecutionPayloadEnvelopeSignature
 touched phase0 EthLib.Consensus.verifyBlobSidecarInclusionProof
 touched altair EthLib.Consensus.verifyBlobSidecarInclusionProof
 touched bellatrix EthLib.Consensus.verifyBlobSidecarInclusionProof

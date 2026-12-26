@@ -116,49 +116,44 @@ variable {preset : Preset} {fork : Base.Fork}
 inductive EnvelopeBackfillError where
   /-- A block root, a requests root or the bytes of the requests could not be computed. -/
   | ssz (error : Serialization.Ssz.Err)
-  /-- The bid of the child does not build on this payload. -/
+  /-- The bid of the next block does not build on this payload. -/
   | skippedPayload
-  /-- The block is not the parent named by the child at a lower slot. -/
-  | link (error : BackfillError)
   /-- The envelope disagrees with the block or its bid. -/
   | blockMismatch
   /-- The execution engine rejects the block hash. -/
   | invalidBlockHash
   deriving Repr
 
-/-- Check an envelope below the anchor and keep it as received, including its signature.
+/-- Check the envelope of a block below the weak subjectivity checkpoint, without its state.
 
-The caller supplies the block and its canonical child from the block backfill.
+The caller supplies the block and its child in the canonical chain; this check does not link them.
 
 The signature check is separate because a later state can lack the original builder's key. -/
-def backfillEnvelope (engine : ExecutionEngine preset fork) (gloas : .glamsterdam ≤ fork)
-    (block child : BeaconBlock preset fork) (signed : SignedExecutionPayloadEnvelope preset fork) :
-    Except EnvelopeBackfillError (SignedExecutionPayloadEnvelope preset fork) := do
-  let envelope := signed.message
+def verifyBackfilledExecutionPayloadEnvelope (engine : ExecutionEngine preset fork)
+    (gloas : .glamsterdam ≤ fork) (block nextBlock : BeaconBlock preset fork)
+    (envelope : ExecutionPayloadEnvelope preset fork) : Except EnvelopeBackfillError Unit := do
   let payload := envelope.payload
   -- The next bid builds on this payload, even when slots between the blocks are empty.
-  ensure ((child.body.signedExecutionPayloadBid gloas).message.parentBlockHash = payload.blockHash)
-    .skippedPayload
-  -- Compare the slot, the beacon block root and both execution hashes together.
-  let committed ← (ResponseEnvelope.ofBlock gloas block).mapError .ssz
-  ensure (ResponseEnvelope.ofSigned gloas signed = committed) .blockMismatch
-  -- Check the beacon link just as for the block backfill.
-  (checkBackfillLink child.parentRoot child.slot envelope.beaconBlockRoot
-    (payload.slotNumber gloas)).mapError .link
-  -- The block fixes the parent beacon root and its bid fixes the builder, gas limit and RANDAO mix.
+  ensure ((nextBlock.body.signedExecutionPayloadBid gloas).message.parentBlockHash =
+    payload.blockHash) .skippedPayload
+  -- The envelope matches the block and its bid, field by field.
+  let blockRoot ← (Serialization.Ssz.SszType.hashTreeRoot block).mapError .ssz
   let bid := (block.body.signedExecutionPayloadBid gloas).message
-  ensure (envelope.parentBeaconBlockRoot = block.parentRoot) .blockMismatch
   ensure (envelope.builderIndex = bid.builderIndex) .blockMismatch
   ensure (payload.gasLimit = bid.gasLimit) .blockMismatch
+  ensure (payload.slotNumber gloas = block.slot) .blockMismatch
+  ensure (envelope.beaconBlockRoot = blockRoot) .blockMismatch
+  ensure (envelope.parentBeaconBlockRoot = block.parentRoot) .blockMismatch
   ensure (payload.prevRandao = bid.prevRandao) .blockMismatch
-  -- The bid commits to the root of the requests in this envelope.
-  let root ← (Serialization.Ssz.SszType.hashTreeRoot envelope.executionRequests).mapError .ssz
-  ensure (root = bid.executionRequestsRoot) .blockMismatch
+  ensure (payload.blockHash = bid.blockHash) .blockMismatch
+  ensure (payload.parentHash = bid.parentBlockHash) .blockMismatch
+  let requestsRoot ←
+    (Serialization.Ssz.SszType.hashTreeRoot envelope.executionRequests).mapError .ssz
+  ensure (requestsRoot = bid.executionRequestsRoot) .blockMismatch
   -- The engine checks the block hash with the parent beacon root and the encoded requests.
   let requests ← (getExecutionRequestsList envelope.executionRequests).mapError .ssz
   ensure (engine.isValidBlockHash payload (fun _ => envelope.parentBeaconBlockRoot)
     (fun _ => requests) = true) .invalidBlockHash
-  return signed
 
 /-- Check the signature of a backfilled envelope when the state identifies the signer.
 

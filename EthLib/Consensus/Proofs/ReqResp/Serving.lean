@@ -4,7 +4,6 @@ public import EthLib.Base.Proofs.Uint64
 public import EthLib.Consensus.Proofs.ReqResp.Validity
 public import EthLib.Consensus.Proofs.Time
 public import EthLib.Consensus.ReqResp.Serving
-import EthLib.Base.Proofs.MapM
 import Mathlib.Data.List.Chain
 import Mathlib.Data.List.TakeWhile
 
@@ -661,12 +660,6 @@ theorem slot_lt_windowStart_of_length_serveBlocksByHead_lt {config : Config}
 
 /-! ## Backfill -/
 
-/-- A backfill link passes exactly for the expected root at a lower slot. -/
-theorem checkBackfillLink_ok_iff {expected root : Root} {childSlot slot : Slot} {u : Unit} :
-    checkBackfillLink expected childSlot root slot = .ok u ↔
-      root = expected ∧ slot < childSlot := by
-  simp only [checkBackfillLink, bind_unit_ok_iff, ensure_ok_iff]
-
 /-- A backfilled block is the parent of the block above it, at a lower slot. -/
 theorem backfillBlock_ok {blockFork : Base.Fork} {config : Config} {checks : SignatureChecks}
     {anchorState : BeaconState preset fork} {expected : Root} {childSlot : Slot}
@@ -692,21 +685,43 @@ theorem backfillBlock_ok {blockFork : Base.Fork} {config : Config} {checks : Sig
         -- The signature verifies under the key of the proposer.
         checks.verify proposer.pubkey (bytesOfVector signingRoot) signed.signature = true) := by
   unfold backfillBlock at computed
-  obtain ⟨made, read, rest⟩ := bind_ok_iff.mp computed
-  rw [mapError_ok_iff] at read
-  obtain ⟨linked, rest⟩ := bind_unit_ok_iff.mp rest
-  obtain ⟨same, lower⟩ := checkBackfillLink_ok_iff.mp linked
-  split at rest
-  · rename_i genesis
-    cases Except.ok.inj rest
-    exact ⟨read, same, lower, fun notGenesis => absurd genesis notGenesis⟩
-  · simp only [bind_ok_iff, mapError_ok_iff] at rest
-    obtain ⟨proposer, found, domain, domained, root, rooted, result⟩ := rest
-    split at result
-    · rename_i valid
-      cases Except.ok.inj result
-      exact ⟨read, same, lower, fun _ => ⟨proposer, domain, root, found, domained, rooted, valid⟩⟩
-    · contradiction
+  cases rooted : ResponseBlock.ofSigned signed with
+  | error e => simp [rooted, Except.mapError, bind, Except.bind] at computed
+  | ok made =>
+    simp only [rooted, Except.mapError, bind, Except.bind] at computed
+    split at computed
+    · rename_i same
+      split at computed
+      · rename_i lower
+        split at computed
+        · rename_i genesis
+          simp only [pure, Except.pure, Except.ok.injEq] at computed
+          subst computed
+          exact ⟨rfl, same, lower, fun notGenesis => absurd genesis notGenesis⟩
+        · rename_i notGenesis
+          cases found : getValidator anchorState signed.message.proposerIndex with
+          | error e => simp [found] at computed
+          | ok proposer =>
+            simp only [found] at computed
+            cases domained : computeDomain config DOMAIN_BEACON_PROPOSER
+                (config.computeForkVersion (computeEpochAtSlot preset signed.message.slot))
+                anchorState.genesisValidatorsRoot with
+            | error e => simp [domained] at computed
+            | ok domain =>
+              simp only [domained] at computed
+              cases signedRoot : computeSigningRoot signed.message domain with
+              | error e => simp [signedRoot] at computed
+              | ok signingRoot =>
+                simp only [signedRoot] at computed
+                split at computed
+                · rename_i valid
+                  simp only [pure, Except.pure, Except.ok.injEq] at computed
+                  subst computed
+                  exact ⟨rfl, same, lower, fun _ => ⟨proposer, domain, signingRoot, rfl, rfl,
+                    signedRoot, by simpa using valid⟩⟩
+                · simp [throw, throwThe, MonadExceptOf.throw] at computed
+      · simp [throw, throwThe, MonadExceptOf.throw] at computed
+    · simp [throw, throwThe, MonadExceptOf.throw] at computed
 
 /-- Each backfilled block passed the checks of one block, the signature of its proposer among them.
 

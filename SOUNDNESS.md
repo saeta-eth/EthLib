@@ -6007,15 +6007,16 @@ So no theorem says that the rest of the served envelope, or its signature, is th
 ### Backfilling payload envelopes below the anchor
 
 A node [must check each Gloas envelope it backfills](https://github.com/ethereum/consensus-specs/blob/2c9db45badf116acf6b96fb256cdeb47c04a9b1a/specs/gloas/p2p-interface.md#L1555-L1635).
-The caller supplies the full block and its canonical child, which can be the anchor itself.
-`backfillEnvelope` (`Consensus/ReqResp/EnvelopeServing.lean`) checks the parent root and slot order as in block backfill.
-The child bid must build on the payload.
+The caller supplies the full block and its child in the canonical chain, which can be the anchor itself.
+`verifyBackfilledExecutionPayloadEnvelope` (`Consensus/ReqResp/EnvelopeServing.lean`) does not check that the child names the block as its parent, since the specification leaves that to the caller.
+The bid of the child must build on the payload.
 The envelope must match the slot, both beacon roots, both execution hashes, builder, gas limit, RANDAO mix and requests root.
 The execution engine must accept the block hash for this payload, parent beacon root and encoded requests.
 This check does not execute the payload.
 
-`backfillEnvelope_ok_iff` (`Consensus/Proofs/ReqResp/EnvelopeServing.lean`) states these conditions and shows that success returns the signed envelope unchanged.
-When the two blocks give adjacent entries of a chain, its payloads include the response fields of that envelope (`mem_chainPayloads_of_backfillEnvelope`, same file).
+`verifyBackfilledExecutionPayloadEnvelope_ok_iff` (`Consensus/Proofs/ReqResp/EnvelopeServing.lean`) states these conditions.
+A passing envelope then gives the response fields that its block fixes (`ofBlock_eq_ok_ofSigned_of_verifyBackfilledExecutionPayloadEnvelope`, same file).
+When the entries of the two blocks are adjacent in a chain, its payloads include those fields (`mem_chainPayloads_of_verifyBackfilledExecutionPayloadEnvelope`, same file).
 The check cannot establish that the caller chose the canonical chain.
 No theorem connects storage of the signed envelope to a later range answer.
 
