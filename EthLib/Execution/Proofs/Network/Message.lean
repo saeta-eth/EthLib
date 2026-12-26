@@ -762,7 +762,9 @@ private theorem boundedReceipts_cases (stored : Hash32 → Option (List Item)) (
     (∃ before part missing rest, answer = receipts i (some true) (before ++ [part]) ∧
       wanted = before ++ (part ++ missing) :: rest ∧ part ≠ [] ∧ missing ≠ [] ∧
       -- The part fits and the complete list would overflow.
-      tooLarge (before ++ [part]) = false ∧ tooLarge (before ++ [part ++ missing]) = true) := by
+      tooLarge (before ++ [part]) = false ∧ tooLarge (before ++ [part ++ missing]) = true ∧
+      -- Even the first missing receipt would take the part past the limit.
+      ∀ y ys, missing = y :: ys → tooLarge (before ++ [part ++ [y]]) = true) := by
   intro wanted answer tooLarge
   by_cases large : tooLarge wanted = true
   · have ne : wanted ≠ [] := by
@@ -803,15 +805,18 @@ private theorem boundedReceipts_cases (stored : Hash32 → Option (List Item)) (
       simp only [List.nil_append, hy, List.cons.injEq] at full
       exact full.1.symm ▸ big
     · have lastNe : last ≠ [] := by simp [full, empty]
-      obtain ⟨x, xs, hx, _⟩ := more lastNe
-      exact .inr ⟨before, part, missing, tail, by simpa [empty] using out, full ▸ eq,
-        empty, by simp [hx], fits.resolve_left empty, full ▸ overflow⟩
+      obtain ⟨x, xs, hx, big⟩ := more lastNe
+      refine .inr ⟨before, part, missing, tail, by simpa [empty] using out, full ▸ eq,
+        empty, by simp [hx], fits.resolve_left empty, full ▸ overflow, ?_⟩
+      rintro y ys rfl
+      obtain ⟨rfl, rfl⟩ := List.cons.inj hx
+      exact big
   · refine .inl ⟨wanted, [], ?_, by simp, Bool.eq_false_iff.mpr large, by simp⟩
     unfold answer boundedReceipts
     dsimp only
     rw [ite_eq_right large]
 
-/-- The answer encodes successfully in at most 10 MiB before Snappy compression. -/
+/-- The answer encodes successfully in at most 10 MiB. -/
 theorem encode_boundedReceipts (stored : Hash32 → Option (List Item)) (i : UInt64)
     (firstIndex : Nat) (hashes : List Hash32) :
     ∃ data, (boundedReceipts stored i firstIndex hashes).encode = .ok data ∧
@@ -830,7 +835,7 @@ theorem receiptsResponse_boundedReceipts {version : EthVersion} (hv : .eth70 ≤
     receiptsResponse version stored (getReceipts i (some firstIndex) hashes)
       (boundedReceipts stored i firstIndex hashes) = true := by
   rcases boundedReceipts_cases stored i firstIndex hashes with
-    ⟨_, rest, out, eq, _⟩ | ⟨before, part, missing, rest, out, eq, _, ne, _, over⟩
+    ⟨_, rest, out, eq, _⟩ | ⟨before, part, missing, rest, out, eq, _, ne, _, over, _⟩
   · rw [out]
     exact receiptsResponse_serveReceipts hv ⟨rest, eq.symm⟩
   · rw [out]
@@ -893,6 +898,40 @@ theorem boundedReceipts_resume {before : List (List Item)} {part : List Item}
   · rw [out] at cut
     obtain ⟨rfl, rfl⟩ := List.append_singleton_inj.mp (Message.receipts.inj cut).2.2
     exact ⟨List.length_pos_iff.mpr nonempty, missing, rest, ne, eq, serveReceipts_resume eq⟩
+
+/-- An answer with the flag clear stops before a block only when its first receipt does not fit. -/
+theorem boundedReceipts_stop {before rest : List (List Item)} {x : Item} {xs : List Item}
+    -- The answer sends whole lists with the flag clear.
+    (out : boundedReceipts stored i firstIndex hashes = receipts i (some false) before)
+    -- A requested list with at least one receipt follows the lists sent.
+    (wanted : serveReceipts stored firstIndex hashes = before ++ (x :: xs) :: rest) :
+    -- Adding its first receipt alone would take the answer past 10 MiB.
+    overflows (receipts i (some false) (before ++ [[x]])) = true := by
+  rcases boundedReceipts_cases stored i firstIndex hashes with
+    ⟨sent, tail, clear, eq, _, next⟩ | ⟨_, _, _, _, cut, _⟩
+  · rw [out] at clear
+    obtain rfl := (Message.receipts.inj clear).2.2
+    rw [wanted] at eq
+    exact next x xs rest (List.append_cancel_left eq).symm
+  · simp [out] at cut
+
+/-- A cut list stops only where its first missing receipt would not fit. -/
+theorem boundedReceipts_cut {before : List (List Item)} {part : List Item}
+    {y : Item} {ys : List Item} {rest : List (List Item)}
+    -- The answer ends with a partial list and the flag set.
+    (out : boundedReceipts stored i firstIndex hashes = receipts i (some true) (before ++ [part]))
+    -- The complete list continues with the receipt `y`.
+    (wanted : serveReceipts stored firstIndex hashes = before ++ (part ++ y :: ys) :: rest) :
+    -- Adding that receipt to the part would take the answer past 10 MiB.
+    overflows (receipts i (some false) (before ++ [part ++ [y]])) = true := by
+  rcases boundedReceipts_cases stored i firstIndex hashes with
+    ⟨_, _, clear, _⟩ | ⟨sent, cutPart, missing, tail, cut, eq, _, _, _, _, next⟩
+  · simp [out] at clear
+  · rw [out] at cut
+    obtain ⟨rfl, rfl⟩ := List.append_singleton_inj.mp (Message.receipts.inj cut).2.2
+    rw [wanted] at eq
+    obtain ⟨list, -⟩ := List.cons.inj (List.append_cancel_left eq)
+    exact next y ys (List.append_cancel_left list).symm
 
 /-- Repeated requests for a stored block recover its suffix if each next receipt fits alone. -/
 theorem boundedReceipts_reconstruct {firstIndex : Nat} {hash : Hash32} {full : List Item}

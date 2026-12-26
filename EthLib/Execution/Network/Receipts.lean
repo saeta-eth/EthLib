@@ -392,7 +392,9 @@ def servesReceipts (version : EthVersion) (stored : Hash32 → Option (List Item
 
 /-- Split a receipt response at a size boundary, first by block and then within one block.
 
-The caller supplies a prefix that fits or is empty, and a remainder that would overflow it. -/
+The caller supplies a prefix that fits or is empty, and a remainder that would overflow it.
+
+The prefix kept fits, and its next item would overflow it. -/
 def splitReceiptPrefix {α : Type} (tooLarge : List α → Bool) (before rest : List α) :
     List α × List α :=
   if rest.length ≤ 1 then (before, rest)

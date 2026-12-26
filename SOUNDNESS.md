@@ -5474,12 +5474,15 @@ The rule does not bound the size of the response itself, which is a limit of the
 A cut last list may be empty, and a first index past the end of the first list leaves that list empty; the sources say nothing of either case.
 
 From eth/70, `Message.boundedReceipts` (`Execution/Network/Message.lean`) builds a size-limited answer.
-The answer passes the rule and encodes to at most 10 MiB before Snappy compression (`receiptsResponse_boundedReceipts` and `encode_boundedReceipts`, `Execution/Proofs/Network/Message.lean`).
-The size includes the request ID, the flag and the RLP list prefixes.
-It excludes the message ID.
+The answer passes the rule and encodes to at most `RECEIPTS_SIZE_LIMIT` bytes (`receiptsResponse_boundedReceipts` and `encode_boundedReceipts`, `Execution/Proofs/Network/Message.lean`).
+The size is the one that the rule measures: the request ID, the flag and the RLP list prefixes, before Snappy compression and without the message ID, which is EthLib's reading of `rlpx.md`.
 A complete answer that fits goes out whole with the flag clear, even at exactly 10 MiB (`boundedReceipts_of_fits`).
-If adding the first remaining receipt of a block would exceed 10 MiB, the constructor stops before that block with the flag clear.
-The caller can stop earlier between blocks to respect the recommended soft limit of 2 MiB.
+An answer with the flag clear stops before a block only when the first receipt of that block would take it past 10 MiB (`boundedReceipts_stop`).
+A cut list stops only where its first missing receipt would take the answer past 10 MiB (`boundedReceipts_cut`).
+[Receipts (0x10)](https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/execution/eth.md#receipts-0x10) recommends a soft limit of 2 MiB for the response; the constructor leaves it to the caller, who can stop earlier between blocks.
+
+A receipt too large to fit even alone ends the answer before its block with the flag clear, as for a block the node does not have; the sources say nothing of this case, so it is EthLib's choice.
+The [Rationale of EIP-7975](https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7975.md#rationale) says that, under the gas cap of EIP-7825, "a transaction can produce at most 16777216/8 = 2MiB of log data".
 
 A set flag from the constructor means the last list contains at least one receipt and lacks at least one.
 The next request skips the whole blocks and advances the index of the last block by the number of receipts sent for it.

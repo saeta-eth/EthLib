@@ -425,17 +425,20 @@ def receiptsResponse (version : EthVersion) (stored : Hash32 → Option (List It
 
 /-- Build a Receipts answer of at most 10 MiB for the request fields of eth/70.
 
-EthLib chooses the hard limit here and leaves any soft limit on whole blocks to the caller.
+The answer always carries the flag of eth/70, so it is an answer from eth/70 only.
 
-[Receipts (0x10)][eth] and [EIP-7975, Specification][eip].
+The size limit is the 10 MiB of the flag in [Receipts (0x10)][eth]; the 2 MiB soft limit is left
+to the caller.
+
+[EIP-7975, Specification][eip] adds the first index and the flag.
 
 [eip]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7975.md#specification
 
-[eth]: https://github.com/ethereum/network-specs/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/execution/eth.md#L583-L614 -/
+[eth]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/execution/eth.md#receipts-0x10 -/
 def boundedReceipts (stored : Hash32 → Option (List Item)) (i : UInt64)
     (firstIndex : Nat) (hashes : List Hash32) : Message :=
   let wanted := serveReceipts stored firstIndex hashes
-  -- Count the whole RLP message before Snappy, including the request ID and flag.
+  -- Measure the message as the rule does, with the request ID and the flag.
   let tooLarge := fun lists => overflows (receipts i (some false) lists)
   if tooLarge wanted then
     -- Stop at the first block that would push the answer past 10 MiB.
