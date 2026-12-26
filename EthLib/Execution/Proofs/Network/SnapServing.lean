@@ -13,7 +13,7 @@ import EthLib.Execution.Proofs.Trie.Total
 
 The answer from a state with a root follows the rule for its request.
 
-A node whose state has a root answers every request.
+A node answers every request, from every state.
 
 If that root is the root of the request, the requester accepts the answer.
 
@@ -236,14 +236,14 @@ private theorem encodeAccount_size_lt {account : Account} {storageRoot : Hash32}
   cases h.symm.trans encoded
   omega
 
-/-- A node whose state has a root gives an answer to every request. -/
-theorem accountRangeOfState_ok {state : State} {held : Hash32}
-    -- Assumed of the state of the node: it has a root, here `held`.
-    (hheld : stateRoot keccak256 state = .ok held)
+/-- A node gives an answer to every request, from every state. -/
+theorem accountRangeOfState_ok (state : State)
     -- Take any request, also one for another root.
     (root start limit : Hash32) (responseBytes : Nat) :
     -- The node gives an answer.
     ∃ answer, accountRangeOfState state root start limit responseBytes = .ok answer := by
+  -- Every state has a root, here `held`.
+  obtain ⟨held, hheld⟩ := stateRoot_exists_ok keccak256 state
   by_cases other : held = root
   · subst other
     obtain ⟨data, hstored, -⟩ := accountsByHash_eq_witnesses hheld

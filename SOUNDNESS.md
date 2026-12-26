@@ -3984,9 +3984,9 @@ It judges one answer, so it cannot express that a node must always respond.
 For a state with a root, the answer follows `servesAccountRange`, the rule for accounts (`servesAccountRange_accountRangeOfState`, `Execution/Proofs/Network/SnapServing.lean`).
 The function takes its accounts from `accountRangeWanted`, the list of that rule, so this holds largely by construction.
 The rule leaves the proof to the range check above.
-The function answers every request from such a state (`accountRangeOfState_ok`, same file).
-Every state has a root (`stateRoot_exists_ok`, `Execution/Proofs/State/Root.lean`), so the function answers every request from any state.
-If its root is the root of the request, the range check accepts the answer (`verifyAccountRange_accountRangeOfState`, same file).
+The function answers every request from every state (`accountRangeOfState_ok`, same file).
+Its proof takes the root of the state from `stateRoot_exists_ok` (`Execution/Proofs/State/Root.lean`).
+If the root of the state is the root of the request, the range check accepts the answer (`verifyAccountRange_accountRangeOfState`, same file).
 The check then says whether the state has more accounts after those sent.
 It does not read the limit hash, so only the rule covers that hash.
 The only other cases of the last theorem are Keccak-256 collisions: two addresses of the state, or two nodes of the proof, with one hash.

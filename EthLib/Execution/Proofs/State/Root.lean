@@ -647,7 +647,7 @@ private theorem root_exists_of_mapM {α ε : Type} (hash : ByteArray → Hash32)
     (fun entry h => Nat.ne_of_gt (bounds entry h).2.1)
   exact ⟨digest, entries, made, hroot⟩
 
-/-- Every storage map has a root; its zero words have no entry in the trie. -/
+/-- Every storage map has a root, for any hash function. -/
 theorem storageRoot_exists_ok (hash : ByteArray → Hash32) (storage : Std.ExtTreeMap Bytes32 U256) :
     ∃ digest, storageRoot hash storage = .ok digest := by
   simp only [storageRoot_eq_ok_iff, storageEntries]
@@ -661,7 +661,7 @@ theorem storageRoot_exists_ok (hash : ByteArray → Hash32) (storage : Std.ExtTr
   simp only [encoded]
   rfl
 
-/-- An account encodes to at most 141 bytes.
+/-- Every account has an RLP encoding, of at most 141 bytes.
 
 Each of the four fields takes at most 33 bytes: a prefix byte and at most 32 bytes.
 
