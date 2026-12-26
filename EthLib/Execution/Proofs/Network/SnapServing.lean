@@ -12,7 +12,7 @@ import EthLib.Serialization.Proofs.Rlp.Scalar
 /-!
 # Proofs: serving account and storage ranges from a state
 
-The answer from a state with a root follows the rule for its request.
+The answer from a state follows the rule for its request.
 
 A node answers every request, from every state.
 
@@ -751,7 +751,7 @@ private theorem storage_witnesses {state : State} {root : Hash32} {addresses : L
 
 /-! ## The storage range check -/
 
-/-- Whether a slot follows the last one sent in the same account of the request. -/
+/-- Whether a slot follows the last one sent in its account, when the ranges follow the stored. -/
 def moreStorageSlots (stored sent : List (List (RangeEntry ByteArray))) : Bool :=
   -- The peer may have stopped before the last requested account.
   stored[sent.length - 1]?.any fun range =>

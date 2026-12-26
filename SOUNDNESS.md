@@ -4039,7 +4039,7 @@ For one account with a nonempty trie, a start past every slot gives one empty ra
 This differs from the empty reply, which the check reads as `noState`.
 
 For a nonempty list of addresses present in the state, `verifyStorageRanges_storageRangesOfState` (same file) takes a request for their hashes at the state's root.
-It derives the ordered tries and the storage roots of all requested accounts from that state.
+It takes the storage roots of all requested accounts from that state, and the ranges that the node holds for them.
 The check accepts and says whether a slot follows the last one in the last account served (`moreStorageSlots`, same file).
 It can report the end of that trie even when the answer omits later accounts.
 Alternatively, a search returns two distinct inputs with the same Keccak-256 hash.
