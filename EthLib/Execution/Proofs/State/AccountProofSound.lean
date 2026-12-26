@@ -128,47 +128,6 @@ private theorem ofState_spec {hash : ByteArray → Hash32} {state : State} {addr
       rw [getProof_of_prepareProof hprepared]
       exact hproof
 
-/-- A state with a root gives an answer for every address and every list of slots. -/
-private theorem ofState_exists {hash : ByteArray → Hash32} {state : State} {stateRoot' : Hash32}
-    (hroot : stateRoot hash state = .ok stateRoot') (address : Address)
-    (keys : List StorageKey) : ∃ own, ofState hash state address keys = .ok own := by
-  obtain ⟨entries, hentries, htrie⟩ := stateRoot_eq_ok_iff.mp hroot
-  obtain ⟨accountProof, haccProof⟩ := getProof_ok hash htrie ⟨address.toArray⟩
-  have hfind := find_stateEntries hentries address
-  cases hacc : state.accounts[address]? with
-  | none =>
-    simp only [ofState, hentries, haccProof, hacc, bind, Except.bind, pure, Except.pure]
-    exact ⟨_, rfl⟩
-  | some account =>
-  -- The account has an entry, so its storage has a root.
-  cases hf : (entries.find? fun entry => entry.1 = ⟨address.toArray⟩).map Prod.snd with
-  | none =>
-    rw [hf, hacc] at hfind
-    cases hfind
-  | some bytes =>
-  rw [hf] at hfind
-  obtain ⟨_, _, -, hsr, -⟩ := hfind
-  obtain ⟨sentries, hsentries, hsroot⟩ := storageRoot_eq_ok_iff.mp hsr
-  have hprep := root_eq_map_prepareProof hash ⟨true, sentries⟩
-  cases hprepared : prepareProof hash ⟨true, sentries⟩ with
-  | error e =>
-    rw [hsroot, hprepared] at hprep
-    cases hprep
-  | ok prepared =>
-  -- Each slot has a proof in the prepared storage trie.
-  obtain ⟨slots, hslots⟩ := mapM_exists_ok (xs := keys) (f := fun key => do
-      let proof ← prepared.proof hash ⟨key.slot.toArray⟩
-      return ({ key, value := (state.storage.getD address ∅).getD key.slot 0, proof } :
-        StorageProof)) fun key _ => by
-    obtain ⟨proof, hproof⟩ := getProof_ok hash hsroot ⟨key.slot.toArray⟩
-    rw [getProof_of_prepareProof hprepared] at hproof
-    simp only [hproof, bind, Except.bind, pure, Except.pure]
-    exact ⟨_, rfl⟩
-  simp only [bind, Except.bind, pure, Except.pure] at hslots
-  simp only [ofState, hentries, haccProof, hacc, hsentries, hsroot, hprepared, hslots,
-    Except.mapError, bind, Except.bind, pure, Except.pure]
-  exact ⟨_, rfl⟩
-
 /-- Every pair that the search returns is a collision. -/
 theorem findGetProofCollision_valid (hash : ByteArray → Hash32) {state : State}
     {p : AccountProof} {pair : ByteArray × ByteArray}
@@ -249,7 +208,7 @@ theorem verify_sound_state (hash : ByteArray → Hash32) {state : State} {stateR
   | none =>
   refine .inl ?_
   -- The state gives its own answer, with its own proofs.
-  obtain ⟨own, hown⟩ := ofState_exists hroot p.address (p.storageProof.map (·.key))
+  obtain ⟨own, hown⟩ := ofState_exists_ok hash state p.address (p.storageProof.map (·.key))
   obtain ⟨-, hownKeys, ⟨entries, hentries, hhonest⟩, hownSlots⟩ := ofState_spec hown
   obtain ⟨entries', hentries', htrie⟩ := stateRoot_eq_ok_iff.mp hroot
   rw [hentries] at hentries'

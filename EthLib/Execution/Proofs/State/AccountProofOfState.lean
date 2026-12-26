@@ -1,11 +1,14 @@
 module
 
 public import EthLib.Execution.Proofs.State.AccountProof
+import EthLib.Base.Proofs.Except
 import EthLib.Execution.Proofs.State.Account
 import EthLib.Serialization.Proofs.Rlp.Codec
 
 /-!
-# Proofs: the answer of `eth_getProof` that a state gives passes the check
+# Proofs: construction and verification of an `eth_getProof` answer
+
+Every state gives an answer for any address and list of keys.
 
 The answer that a state gives passes the check against its root, unless the hash collides.
 -/
@@ -20,6 +23,32 @@ open EthLib.Execution.Trie
 open EthLib.Serialization.Rlp
 
 namespace AccountProof
+
+/-- Every state gives an answer for every address and list of storage keys. -/
+theorem ofState_exists_ok (hash : ByteArray → Hash32) (state : State) (address : Address)
+    (keys : List StorageKey) : ∃ answer, ofState hash state address keys = .ok answer := by
+  obtain ⟨_, hroot⟩ := stateRoot_exists_ok hash state
+  obtain ⟨entries, hentries, htrie⟩ := stateRoot_eq_ok_iff.mp hroot
+  obtain ⟨_, hproof⟩ := getProof_ok hash htrie ⟨address.toArray⟩
+  simp only [ofState, hentries, ok_bind, hproof]
+  cases state.accounts[address]? with
+  | none => exact ⟨_, rfl⟩
+  | some account =>
+    -- The storage root gives one prepared trie for all requested keys.
+    obtain ⟨_, hstorage⟩ := storageRoot_exists_ok hash (state.storage.getD address ∅)
+    obtain ⟨slots, hslots, hsroot⟩ := storageRoot_eq_ok_iff.mp hstorage
+    obtain ⟨prepared, hprepared, -⟩ := map_ok_iff.mp
+      ((root_eq_map_prepareProof hash { secured := true, data := slots }).symm.trans hsroot)
+    simp only [hslots, mapError_ok_bind, hsroot, ok_bind, hprepared]
+    -- The same trie gives a proof for each occurrence of a key.
+    simp only [bind_ok_iff]
+    rw [exists_comm]
+    refine Exists.imp (fun proofs made => ⟨_, made, rfl⟩) (mapM_exists_ok ?_)
+    intro key _
+    obtain ⟨_, made⟩ := getProof_ok hash hsroot ⟨key.slot.toArray⟩
+    rw [getProof_of_prepareProof hprepared] at made
+    rw [made]
+    exact ⟨_, rfl⟩
 
 /-- Two different keys with one hash among those that the tries of an answer read.
 
