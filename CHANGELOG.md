@@ -7416,6 +7416,11 @@ Not yet released.
 
 ### Additions
 
+- In Lean, from Gloas, `backfillEnvelope` (new, `Consensus/ReqResp/EnvelopeServing.lean`) checks a signed payload envelope below the anchor against its block and the canonical child.
+  The child must build on the payload, the envelope must match the block and the engine must accept the block hash.
+  The node keeps the envelope as received, including the signature (`backfillEnvelope_ok_iff`, new, `Consensus/Proofs/ReqResp/EnvelopeServing.lean`).
+  `verifyBackfilledExecutionPayloadEnvelopeSignature` (new, `Consensus/ReqResp/EnvelopeServing.lean`) checks the signature separately for a self-build or a builder whose deposit predates the block epoch.
+
 - In Lean, `accountRangeOfState` (new, `Execution/Network/SnapServing.lean`) builds the answer of a node to GetAccountRange (0x00) of snap.md from a state: the accounts and the proof ([#7336](https://github.com/ethereum/EthLib/pull/7336)).
   At every fork, for a state with a root, the answer follows the rule `servesAccountRange` (`servesAccountRange_accountRangeOfState`, new, `Execution/Proofs/Network/SnapServing.lean`).
   The function answers every request from such a state (`accountRangeOfState_ok`, new, same file).

@@ -168,6 +168,12 @@ inductive BackfillError where
   | invalidSignature (root : Root)
   deriving Repr
 
+/-- Check that the proposed parent has the root the child names and lies at a lower slot. -/
+def checkBackfillLink (expected : Root) (childSlot : Slot) (root : Root) (slot : Slot) :
+    Except BackfillError Unit := do
+  ensure (root = expected) (.unexpectedRoot expected root)
+  ensure (slot < childSlot) (.notLower slot childSlot)
+
 /-- One backfilled block: it is the parent of the block after it, and its proposer signed it.
 
 The state is the anchor state, which holds the key of the proposer.
@@ -180,8 +186,7 @@ def backfillBlock {blockFork : Base.Fork} (config : Config) (checks : SignatureC
     (signed : SignedBeaconBlock preset blockFork) : Except BackfillError ResponseBlock := do
   let block ← (ResponseBlock.ofSigned signed).mapError .ssz
   -- The block is the parent that the block after it names, at a lower slot.
-  unless block.root = expected do throw (.unexpectedRoot expected block.root)
-  unless block.slot < childSlot do throw (.notLower block.slot childSlot)
+  checkBackfillLink expected childSlot block.root block.slot
   -- The genesis block carries no signature of a proposer.
   if block.slot = GENESIS_SLOT then return block
   -- The proposer signs at the fork version of the epoch of the block.
