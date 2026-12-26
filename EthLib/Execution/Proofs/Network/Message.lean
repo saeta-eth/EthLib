@@ -915,8 +915,9 @@ theorem boundedReceipts_resume {before : List (List Item)} {part : List Item}
     obtain ⟨rfl, rfl⟩ := List.append_singleton_inj.mp (Message.receipts.inj cut).2.2
     exact ⟨missing, rest, ne, eq, serveReceipts_resume eq⟩
 
-/-- An answer with the flag clear stops before a block only when the block, cut to its first
-receipt, does not fit. -/
+/-- A clear-flag answer stops before a block only when its first receipt alone does not fit.
+
+For a block with no receipts, the test adds its empty list. -/
 theorem boundedReceipts_stop {before rest : List (List Item)} {next : List Item}
     -- The answer sends whole lists with the flag clear.
     (out : boundedReceipts stored i firstIndex hashes = receipts i (some false) before)
