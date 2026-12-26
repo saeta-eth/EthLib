@@ -7421,7 +7421,8 @@ Not yet released.
   From eth/70 the answer passes `receiptsResponse`, so only its last list can be partial.
   It encodes to at most 10 MiB, measured as that rule measures (`receiptsResponse_boundedReceipts` and `encode_boundedReceipts`, new, `Execution/Proofs/Network/Message.lean`).
   A complete answer of exactly 10 MiB keeps the flag clear (`boundedReceipts_of_fits`, new, same file).
-  The answer stops before a block or cuts a list only where the next receipt would not fit (`boundedReceipts_stop` and `boundedReceipts_cut`, new, same file).
+  The answer stops before a block or cuts a list only where the next block or receipt would not fit (`boundedReceipts_stop` and `boundedReceipts_cut`, new, same file).
+  A cut list holds at least one receipt, and if the next receipt fits alone, a fresh answer starts with it (`boundedReceipts_part_ne_nil` and `boundedReceipts_progress`, new, same file).
   If each remaining receipt fits alone with its request ID and framing, repeated requests for one stored block recover the requested suffix (`boundedReceipts_reconstruct`, new, same file).
   After a cut, the next request starts at the missing receipts (`boundedReceipts_resume`, new, same file, from `serveReceipts_resume`, new, `Execution/Proofs/Network/Receipts.lean`).
 - In Lean, `storageRangesOfState` (new, `Execution/Network/SnapServing.lean`) builds the ranges and proof of a node's answer to GetStorageRanges (0x02) of snap.md from a state ([#7368](https://github.com/ethereum/EthLib/pull/7368)).

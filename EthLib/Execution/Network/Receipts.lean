@@ -394,7 +394,7 @@ def servesReceipts (version : EthVersion) (stored : Hash32 → Option (List Item
 
 The caller supplies a prefix that fits or is empty, and items that overflow when all appended.
 
-The prefix kept fits, and appending its next item would overflow. -/
+The prefix kept is then empty or fits, and the first item left out would overflow it. -/
 def splitReceiptPrefix {α : Type} (tooLarge : List α → Bool) (before rest : List α) :
     List α × List α :=
   if rest.length ≤ 1 then (before, rest)

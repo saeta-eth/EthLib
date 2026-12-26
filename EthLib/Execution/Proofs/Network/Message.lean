@@ -757,8 +757,8 @@ private theorem boundedReceipts_cases (stored : Hash32 → Option (List Item)) (
     (∃ before rest, answer = receipts i (some false) before ∧
       -- The lists sent are a prefix of the complete lists, and they fit.
       wanted = before ++ rest ∧ tooLarge before = false ∧
-      -- Even the first receipt of the next block would exceed the limit.
-      ∀ x xs tail, rest = (x :: xs) :: tail → tooLarge (before ++ [[x]]) = true) ∨
+      -- Even the next block, cut to its first receipt, would exceed the limit.
+      ∀ next tail, rest = next :: tail → tooLarge (before ++ [next.take 1]) = true) ∨
     -- A set flag leaves a nonempty tail in the last block.
     (∃ before part missing rest, answer = receipts i (some true) (before ++ [part]) ∧
       wanted = before ++ (part ++ missing) :: rest ∧ part ≠ [] ∧ missing ≠ [] ∧
@@ -800,11 +800,14 @@ private theorem boundedReceipts_cases (stored : Hash32 → Option (List Item)) (
     by_cases empty : part = []
     · subst part
       refine .inl ⟨before, last :: tail, by simpa using out, eq, small, ?_⟩
-      rintro x xs tail' h
+      rintro next tail' h
       obtain ⟨rfl, rfl⟩ := List.cons.inj h
-      obtain ⟨y, ys, hy, big⟩ := more (by simp)
-      simp only [List.nil_append, hy, List.cons.injEq] at full
-      exact full.1.symm ▸ big
+      cases last with
+      | nil => simpa using overflow
+      | cons x xs =>
+        obtain ⟨y, ys, hy, big⟩ := more (by simp)
+        simp only [List.nil_append, hy, List.cons.injEq] at full
+        simpa [full.1] using big
     · have lastNe : last ≠ [] := by simp [full, empty]
       obtain ⟨x, xs, hx, big⟩ := more lastNe
       refine .inr ⟨before, part, missing, tail, by simpa [empty] using out, full ▸ eq,
@@ -862,7 +865,7 @@ theorem boundedReceipts_progress {x : Item} {xs : List Item} {rest : List (List 
     cases before with
     | nil =>
       -- Stopping before the first list would mean even its first receipt was too large.
-      have h := next x xs rest eq.symm
+      have h := next (x :: xs) rest eq.symm
       simp [fits] at h
     | cons list lists =>
       rw [List.cons_append] at eq
@@ -879,13 +882,25 @@ theorem boundedReceipts_progress {x : Item} {xs : List Item} {rest : List (List 
       rw [List.cons_append] at eq
       exact ⟨true, xs, lists ++ [part], by rw [out, (List.cons.inj eq).1]; rfl⟩
 
-/-- A flagged response advances within its last block and leaves exactly the missing receipts. -/
+/-- A flagged response sends at least one receipt of its last block. -/
+theorem boundedReceipts_part_ne_nil {before : List (List Item)} {part : List Item}
+    -- The response ends with a partial list after zero or more whole blocks.
+    (out : boundedReceipts stored i firstIndex hashes =
+      receipts i (some true) (before ++ [part])) :
+    -- So the next index advances by a positive number of receipts.
+    part ≠ [] := by
+  rcases boundedReceipts_cases stored i firstIndex hashes with
+    ⟨_, _, clear, _⟩ | ⟨_, _, _, _, cut, _, nonempty, _⟩
+  · simp [out] at clear
+  · rw [out] at cut
+    obtain ⟨-, rfl⟩ := List.append_singleton_inj.mp (Message.receipts.inj cut).2.2
+    exact nonempty
+
+/-- A flagged response leaves exactly the missing receipts for the next request. -/
 theorem boundedReceipts_resume {before : List (List Item)} {part : List Item}
     -- The response ends with a partial list after zero or more whole blocks.
     (out : boundedReceipts stored i firstIndex hashes =
       receipts i (some true) (before ++ [part])) :
-    -- The next index advances by a positive number of receipts.
-    0 < part.length ∧
     -- The missing tail is nonempty.
     ∃ missing rest, missing ≠ [] ∧
       -- Joining that tail to the part recovers the requested suffix with all later blocks.
@@ -894,26 +909,27 @@ theorem boundedReceipts_resume {before : List (List Item)} {part : List Item}
       serveReceipts stored ((if before.isEmpty then firstIndex else 0) + part.length)
         (hashes.drop before.length) = missing :: rest := by
   rcases boundedReceipts_cases stored i firstIndex hashes with
-    ⟨_, _, clear, _⟩ | ⟨_, _, missing, rest, cut, eq, nonempty, ne, _⟩
+    ⟨_, _, clear, _⟩ | ⟨_, _, missing, rest, cut, eq, _, ne, _⟩
   · simp [out] at clear
   · rw [out] at cut
     obtain ⟨rfl, rfl⟩ := List.append_singleton_inj.mp (Message.receipts.inj cut).2.2
-    exact ⟨List.length_pos_iff.mpr nonempty, missing, rest, ne, eq, serveReceipts_resume eq⟩
+    exact ⟨missing, rest, ne, eq, serveReceipts_resume eq⟩
 
-/-- An answer with the flag clear stops before a block only when its first receipt does not fit. -/
-theorem boundedReceipts_stop {before rest : List (List Item)} {x : Item} {xs : List Item}
+/-- An answer with the flag clear stops before a block only when the block, cut to its first
+receipt, does not fit. -/
+theorem boundedReceipts_stop {before rest : List (List Item)} {next : List Item}
     -- The answer sends whole lists with the flag clear.
     (out : boundedReceipts stored i firstIndex hashes = receipts i (some false) before)
-    -- A requested list with at least one receipt follows the lists sent.
-    (wanted : serveReceipts stored firstIndex hashes = before ++ (x :: xs) :: rest) :
-    -- Adding its first receipt alone would take the answer past 10 MiB.
-    overflows (receipts i (some false) (before ++ [[x]])) = true := by
+    -- A requested list follows the lists sent.
+    (wanted : serveReceipts stored firstIndex hashes = before ++ next :: rest) :
+    -- Adding that list, cut to its first receipt, would take the answer past 10 MiB.
+    overflows (receipts i (some false) (before ++ [next.take 1])) = true := by
   rcases boundedReceipts_cases stored i firstIndex hashes with
-    ⟨sent, tail, clear, eq, _, next⟩ | ⟨_, _, _, _, cut, _⟩
+    ⟨sent, tail, clear, eq, _, stop⟩ | ⟨_, _, _, _, cut, _⟩
   · rw [out] at clear
     obtain rfl := (Message.receipts.inj clear).2.2
     rw [wanted] at eq
-    exact next x xs rest (List.append_cancel_left eq).symm
+    exact stop next rest (List.append_cancel_left eq).symm
   · simp [out] at cut
 
 /-- A cut list stops only where its first missing receipt would not fit. -/
@@ -972,7 +988,7 @@ theorem boundedReceipts_reconstruct {firstIndex : Nat} {hash : Hash32} {full : L
       | cons x xs =>
         have hx : full[firstIndex]? = some x := by
           rw [← Nat.add_zero firstIndex, ← List.getElem?_drop, h]; rfl
-        have big := next x xs [] (by rw [h])
+        have big := next (x :: xs) [] (by rw [h])
         simp [fits _ _ (Nat.le_refl _) hx] at big
     · exact ⟨[], full.drop firstIndex, by simp, by simp, by simpa using out⟩
   · -- A single requested hash leaves no blocks before or after the cut.
