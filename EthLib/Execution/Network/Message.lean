@@ -427,8 +427,9 @@ def receiptsResponse (version : EthVersion) (stored : Hash32 → Option (List It
 
 The answer always carries the flag of eth/70, so it is an answer from eth/70 only.
 
-The size limit is the 10 MiB of the flag in [Receipts (0x10)][eth]; the 2 MiB soft limit is left
-to the caller.
+[Receipts (0x10)][eth] sets the flag only when the last list would overflow 10 MiB.
+
+The 2 MiB soft limit of that section is left to the caller.
 
 [EIP-7975, Specification][eip] adds the first index and the flag.
 

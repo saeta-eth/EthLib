@@ -747,14 +747,15 @@ theorem boundedReceipts_of_fits {data : ByteArray}
 -- Either stop between blocks or cut the final list at a nonempty proper prefix.
 private theorem boundedReceipts_cases (stored : Hash32 → Option (List Item)) (i : UInt64)
     (firstIndex : Nat) (hashes : List Hash32) :
-    -- Compare the answer to the complete lists with the same request ID.
+    -- The complete lists that the request asks for.
     let wanted := serveReceipts stored firstIndex hashes
-    -- Use the requested starting index.
+    -- The bounded answer to the request.
     let answer := boundedReceipts stored i firstIndex hashes
     -- Test the message with the flag clear.
     let tooLarge := fun lists => overflows (receipts i (some false) lists)
     -- A clear flag leaves only whole lists outstanding.
     (∃ before rest, answer = receipts i (some false) before ∧
+      -- The lists sent are a prefix of the complete lists, and they fit.
       wanted = before ++ rest ∧ tooLarge before = false ∧
       -- Even the first receipt of the next block would exceed the limit.
       ∀ x xs tail, rest = (x :: xs) :: tail → tooLarge (before ++ [[x]]) = true) ∨

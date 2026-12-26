@@ -952,7 +952,7 @@ theorem splitReceiptPrefix_spec {α : Type} {tooLarge : List α → Bool} {befor
     let (left, right) := splitReceiptPrefix tooLarge before rest
     -- The two parts recover all the items.
     before ++ rest = left ++ right ∧
-    -- Each nonempty prefix returned fits.
+    -- The prefix returned is empty or fits.
     (left = [] ∨ tooLarge left = false) ∧
     -- With items to add, the first one left out would exceed the limit.
     (rest ≠ [] → ∃ x xs, right = x :: xs ∧ tooLarge (left ++ [x]) = true) := by
