@@ -9,9 +9,10 @@ Not yet released.
 
 ### Proof additions
 
-- In Lean, each transaction that runs on a claimed block access list can use its own builder.
+- In Lean, each transaction that runs on a claimed block access list can use its own builder ([#7367](https://github.com/ethereum/EthLib/pull/7367)).
   `AccessListBuilder.combine` joins the records from separate positions (`Execution/Proofs/Blocks/JoinedAccessList.lean`).
   After the initial system calls, with fewer than `2^32` transactions, the joined output equals that of the shared builder (`applyTransactionsWithSeparateBuilders_eq`, same file).
+  From Glamsterdam, with fewer than `2^32` transactions, the transition of a block with separate builders equals the one with the shared builder (`stateTransitionBy_separateBuilders`, same file).
   From Glamsterdam, with fewer than `2^32 - 1` transactions, the complete lists after withdrawals and requests agree, including reads (`build_eq_of_separateBuilders`, same file).
 - In Lean, `eth_getProof` returns an answer whenever the block resolves and the request has at most 1024 storage keys (`ChainView.accountProof_exists_ok`, new, `Execution/Proofs/Rpc/Proof.lean`) ([#7364](https://github.com/ethereum/EthLib/pull/7364)).
   Every storage map and every execution state has a root (`storageRoot_exists_ok` and `stateRoot_exists_ok`, new, `Execution/Proofs/State/Root.lean`).

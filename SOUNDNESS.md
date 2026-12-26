@@ -15215,8 +15215,7 @@ The list shows only the change at 2.
 
 After the system calls at position 0, the two models give the same transaction output or the same error for any claimed list (`applyTransactionsWithSeparateBuilders_eq`, `Execution/Proofs/Blocks/JoinedAccessList.lean`).
 This needs fewer than `2^32` transactions so that their positions fit.
-From Glamsterdam, the complete lists also agree after the withdrawals and requests (`build_eq_of_separateBuilders`, same file).
-That theorem reserves position `n + 1` for those steps, so it assumes `n < 2^32 - 1` for the number `n` of transactions.
+From Glamsterdam, the transition of a block with separate builders then equals the one with the shared builder, on any claimed list (`stateTransitionBy_separateBuilders`, same file).
 Calls at the same position still share a builder, and both models check gas in order.
 
 The list is a claim, so these runs can start from wrong values.

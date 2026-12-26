@@ -5,11 +5,11 @@ public import EthLib.Execution.Proofs.Blocks.TransitionFromAccessList
 /-!
 # Joining the records of transactions that run alone
 
-Each transaction records its own reads and changes before the builder joins them.
+Each transaction records its own reads and changes, and the records are joined in block order.
 
-The client chooses how to join the records.
+EIP-7928 gives no algorithm for parallel runs, so this join is a model of what a client may do.
 
-Source: [EIP-7928, BlockAccessIndex Assignment and Recording Semantics by Change Type][bal].
+Positions: [EIP-7928, BlockAccessIndex Assignment and Recording Semantics by Change Type][bal].
 
 [bal]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7928.md#blockaccessindex-assignment
 -/
@@ -26,7 +26,7 @@ open EthLib.Execution.Transactions
 namespace AccessListBuilder
 
 /-- Join the records of one account, keeping reads until the whole list is built. -/
-def joinRecord (earlier later : AccountRecord) : AccountRecord :=
+def combineRecord (earlier later : AccountRecord) : AccountRecord :=
   -- Join the changes by position within each slot.
   { storageChanges := earlier.storageChanges ∪ later.storageChanges.map fun key values =>
       earlier.storageChanges.getD key ∅ ∪ values
@@ -35,11 +35,17 @@ def joinRecord (earlier later : AccountRecord) : AccountRecord :=
     nonceChanges := earlier.nonceChanges ∪ later.nonceChanges
     codeChanges := earlier.codeChanges ∪ later.codeChanges }
 
-/-- Join builders for disjoint positions and keep the position of the later builder. -/
+/-- Join a builder whose changes are all at earlier positions with a later one, at its position. -/
 def combine (earlier later : AccessListBuilder) : AccessListBuilder :=
   -- An address with no changes still contributes an entry.
   { later with accounts := earlier.accounts ∪ later.accounts.map fun address record =>
-      joinRecord (earlier.accounts.getD address {}) record }
+      combineRecord (earlier.accounts.getD address {}) record }
+
+private theorem union_empty {α β : Type} [Ord α] [Std.TransOrd α] [Std.LawfulEqOrd α]
+    (m : Std.ExtTreeMap α β) : m ∪ ∅ = m := by
+  apply Std.ExtTreeMap.ext_getElem?
+  intro k
+  simp [Std.ExtTreeMap.getElem?_union]
 
 private theorem union_map_empty {α β : Type} [Ord α] [Std.TransOrd α] [Std.LawfulEqOrd α]
     (m : Std.ExtTreeMap α β) (f : α → β → β) : m ∪ Std.ExtTreeMap.map f ∅ = m := by
@@ -47,30 +53,25 @@ private theorem union_map_empty {α β : Type} [Ord α] [Std.TransOrd α] [Std.L
   intro k
   simp [Std.ExtTreeMap.getElem?_union]
 
-private theorem joinRecord_empty (r : AccountRecord) : joinRecord r {} = r := by
-  have right {α β : Type} [Ord α] [Std.TransOrd α] [Std.LawfulEqOrd α]
-      (m : Std.ExtTreeMap α β) : m ∪ ∅ = m := by
-    apply Std.ExtTreeMap.ext_getElem?
-    intro k
-    simp [Std.ExtTreeMap.getElem?_union]
+private theorem combineRecord_empty (r : AccountRecord) : combineRecord r {} = r := by
   have reads : r.storageReads ∪ ∅ = r.storageReads := by
     apply Std.ExtTreeSet.ext_mem
     simp [Std.ExtTreeSet.mem_union_iff]
-  simp [joinRecord, union_map_empty, right, reads]
+  simp [combineRecord, union_map_empty, union_empty, reads]
 
 private theorem combine_getD (p b : AccessListBuilder) (a : Address) :
     (p.combine b).accounts.getD a {} =
-      joinRecord (p.accounts.getD a {}) (b.accounts.getD a {}) := by
+      combineRecord (p.accounts.getD a {}) (b.accounts.getD a {}) := by
   simp only [combine, Std.ExtTreeMap.getD_eq_getD_getElem?, Std.ExtTreeMap.getElem?_union,
     Std.ExtTreeMap.getElem?_map]
-  cases b.accounts[a]? <;> simp [joinRecord_empty]
+  cases b.accounts[a]? <;> simp [combineRecord_empty]
 
-private theorem joinRecord_getD (r s : AccountRecord) (k : Bytes32) :
-    (joinRecord r s).storageChanges.getD k ∅ =
+private theorem combineRecord_getD (r s : AccountRecord) (k : Bytes32) :
+    (combineRecord r s).storageChanges.getD k ∅ =
       r.storageChanges.getD k ∅ ∪ s.storageChanges.getD k ∅ := by
   apply Std.ExtTreeMap.ext_getElem?
   intro j
-  simp only [joinRecord, Std.ExtTreeMap.getD_eq_getD_getElem?, Std.ExtTreeMap.getElem?_union,
+  simp only [combineRecord, Std.ExtTreeMap.getD_eq_getD_getElem?, Std.ExtTreeMap.getElem?_union,
     Std.ExtTreeMap.getElem?_map]
   cases s.storageChanges[k]? <;> simp [Std.ExtTreeMap.getElem?_union]
 
@@ -78,38 +79,38 @@ private theorem joinRecord_getD (r s : AccountRecord) (k : Bytes32) :
 
 A slot that loses its last change leaves the map of changes. -/
 
-private def Below {α : Type} (n : Nat) (m : Std.ExtTreeMap BlockAccessIndex α) : Prop :=
+private def KeysBelow {α : Type} (n : Nat) (m : Std.ExtTreeMap BlockAccessIndex α) : Prop :=
   ∀ j : BlockAccessIndex, n ≤ j.toNat → m[j]? = none
 
-private structure Fits (n : Nat) (r : AccountRecord) : Prop where
-  balance : Below n r.balanceChanges
-  nonce : Below n r.nonceChanges
-  code : Below n r.codeChanges
-  slot : ∀ k, Below n (r.storageChanges.getD k ∅)
+private structure RecordBelow (n : Nat) (r : AccountRecord) : Prop where
+  balance : KeysBelow n r.balanceChanges
+  nonce : KeysBelow n r.nonceChanges
+  code : KeysBelow n r.codeChanges
+  slot : ∀ k, KeysBelow n (r.storageChanges.getD k ∅)
   present : ∀ (k : Bytes32) (m : Std.ExtTreeMap BlockAccessIndex U256),
     r.storageChanges[k]? = some m → m.isEmpty = false
 
-private def Bounded (n : Nat) (b : AccessListBuilder) : Prop :=
-  ∀ a, Fits n (b.accounts.getD a {})
+private def ChangesBelow (n : Nat) (b : AccessListBuilder) : Prop :=
+  ∀ a, RecordBelow n (b.accounts.getD a {})
 
-private theorem Bounded.next {n : Nat} {b : AccessListBuilder} (h : Bounded n b) :
-    Bounded (n + 1) b := by
+private theorem ChangesBelow.next {n : Nat} {b : AccessListBuilder} (h : ChangesBelow n b) :
+    ChangesBelow (n + 1) b := by
   intro a
-  have mono {α : Type} {m : Std.ExtTreeMap BlockAccessIndex α} (hm : Below n m) :
-      Below (n + 1) m := fun j hj => hm j (Nat.le_of_succ_le hj)
+  have mono {α : Type} {m : Std.ExtTreeMap BlockAccessIndex α} (hm : KeysBelow n m) :
+      KeysBelow (n + 1) m := fun j hj => hm j (Nat.le_of_succ_le hj)
   exact ⟨mono (h a).balance, mono (h a).nonce, mono (h a).code,
     fun k => mono ((h a).slot k), (h a).present⟩
 
-private theorem bounded_init (s : BlockState) : Bounded 0 (.init s) := by
+private theorem bounded_init (s : BlockState) : ChangesBelow 0 (.init s) := by
   intro a
-  constructor <;> simp [init, Below]
+  constructor <;> simp [init, KeysBelow]
 
 /-- The second builder contains the prefix and the first builder's records at this position. -/
 private structure Joined (p : AccessListBuilder) (i : BlockAccessIndex)
     (b c : AccessListBuilder) : Prop where
   index : b.blockAccessIndex = i
-  prior : Bounded i.toNat p
-  bound : Bounded (i.toNat + 1) c
+  prior : ChangesBelow i.toNat p
+  bound : ChangesBelow (i.toNat + 1) c
   eq : c = p.combine b
 
 variable {p b c : AccessListBuilder} {i : BlockAccessIndex}
@@ -117,9 +118,9 @@ variable {p b c : AccessListBuilder} {i : BlockAccessIndex}
 private theorem Joined.modify (h : Joined p i b c) (a : Address)
     (f : AccountRecord → AccountRecord)
     -- The update commutes with joining records from earlier positions.
-    (commute : ∀ r s, Fits i.toNat r → f (joinRecord r s) = joinRecord r (f s))
+    (commute : ∀ r s, RecordBelow i.toNat r → f (combineRecord r s) = combineRecord r (f s))
     -- It keeps all changes within the new bound.
-    (keep : ∀ r, Fits (i.toNat + 1) r → Fits (i.toNat + 1) (f r)) :
+    (keep : ∀ r, RecordBelow (i.toNat + 1) r → RecordBelow (i.toNat + 1) (f r)) :
     -- It therefore gives the same record before or after the join.
     Joined p i (b.modifyRecord a f) (c.modifyRecord a f) := by
   refine ⟨h.index, h.prior, ?_, ?_⟩
@@ -132,7 +133,7 @@ private theorem Joined.modify (h : Joined p i b c) (a : Address)
     unfold modifyRecord
     rw [combine_getD, commute _ _ (h.prior a)]
     suffices accounts : (p.combine b).accounts.insert a
-        (joinRecord (p.accounts.getD a {}) (f (b.accounts.getD a {}))) =
+        (combineRecord (p.accounts.getD a {}) (f (b.accounts.getD a {}))) =
         (p.combine (b.modifyRecord a f)).accounts by
       exact congrArg (fun m => { b with accounts := m }) accounts
     apply Std.ExtTreeMap.ext_getElem?
@@ -143,28 +144,28 @@ private theorem Joined.modify (h : Joined p i b c) (a : Address)
 
 /-! ## Account writes -/
 
-private def put {α : Type} (i : BlockAccessIndex) (changed : Bool) (v : α)
+private def setOrErase {α : Type} (i : BlockAccessIndex) (changed : Bool) (v : α)
     (m : Std.ExtTreeMap BlockAccessIndex α) :=
   if changed then m.insert i v else m.erase i
 
-private theorem put_union {α : Type} {m : Std.ExtTreeMap BlockAccessIndex α}
-    (h : Below i.toNat m) (changed : Bool) (v : α) (t : Std.ExtTreeMap BlockAccessIndex α) :
-    put i changed v (m ∪ t) = m ∪ put i changed v t := by
+private theorem setOrErase_union {α : Type} {m : Std.ExtTreeMap BlockAccessIndex α}
+    (h : KeysBelow i.toNat m) (changed : Bool) (v : α) (t : Std.ExtTreeMap BlockAccessIndex α) :
+    setOrErase i changed v (m ∪ t) = m ∪ setOrErase i changed v t := by
   apply Std.ExtTreeMap.ext_getElem?
   intro j
   by_cases e : i = j
   · subst j
     rw [Std.ExtTreeMap.getElem?_union, h i le_rfl]
-    cases changed <;> simp [put]
-  · cases changed <;> simp [put, Std.ExtTreeMap.getElem?_union, Std.ExtTreeMap.getElem?_insert,
-      Std.ExtTreeMap.getElem?_erase, e]
+    cases changed <;> simp [setOrErase]
+  · cases changed <;> simp [setOrErase, Std.ExtTreeMap.getElem?_union,
+      Std.ExtTreeMap.getElem?_insert, Std.ExtTreeMap.getElem?_erase, e]
 
-private theorem Below.put {α : Type} {m : Std.ExtTreeMap BlockAccessIndex α}
-    (h : Below (i.toNat + 1) m) (changed : Bool) (v : α) :
-    Below (i.toNat + 1) (put i changed v m) := by
+private theorem KeysBelow.setOrErase {α : Type} {m : Std.ExtTreeMap BlockAccessIndex α}
+    (h : KeysBelow (i.toNat + 1) m) (changed : Bool) (v : α) :
+    KeysBelow (i.toNat + 1) (setOrErase i changed v m) := by
   intro j hj
   have ne : i ≠ j := by rintro rfl; exact Nat.lt_irrefl _ hj
-  cases changed <;> simp [AccessListBuilder.put, Std.ExtTreeMap.getElem?_insert,
+  cases changed <;> simp [AccessListBuilder.setOrErase, Std.ExtTreeMap.getElem?_insert,
     Std.ExtTreeMap.getElem?_erase, ne, h j hj]
 
 /-- Once an account has joined the list, each field update acts on its record. -/
@@ -174,8 +175,8 @@ private theorem setField_modifyRecord {α : Type} (b : AccessListBuilder) (a : A
     (update : AccountRecord → Std.ExtTreeMap BlockAccessIndex α → AccountRecord) :
     (b.modifyRecord a f).setField a changed value field update =
       b.modifyRecord a fun r =>
-        update (f r) (put b.blockAccessIndex changed value (field (f r))) := by
-  cases changed <;> simp only [setField, put, Bool.false_eq_true, ↓reduceIte, modifyRecord,
+        update (f r) (setOrErase b.blockAccessIndex changed value (field (f r))) := by
+  cases changed <;> simp only [setField, setOrErase, Bool.false_eq_true, ↓reduceIte, modifyRecord,
     modifyExistingRecord, mk.injEq, true_and]
   all_goals
     apply Std.ExtTreeMap.ext_getElem?
@@ -200,9 +201,11 @@ private theorem Joined.account (h : Joined p i b c) (tx : TransactionState)
     simp only [bind, Except.bind, pure, Except.pure, ExceptRel.ok_ok]
     apply h.modify
     · intro r s hr
-      simp only [id, joinRecord, put_union hr.balance, put_union hr.nonce, put_union hr.code]
+      simp only [id, combineRecord, setOrErase_union hr.balance, setOrErase_union hr.nonce,
+        setOrErase_union hr.code]
     · intro r hr
-      exact ⟨hr.balance.put _ _, hr.nonce.put _ _, hr.code.put _ _, hr.slot, hr.present⟩
+      exact ⟨hr.balance.setOrErase _ _, hr.nonce.setOrErase _ _, hr.code.setOrErase _ _, hr.slot,
+        hr.present⟩
 
 /-! ## Storage writes -/
 
@@ -226,9 +229,10 @@ private theorem drop_ne (r : AccountRecord) {k x : Bytes32} (ne : k ≠ x) (i : 
   · dsimp only
     split <;> simp [Std.ExtTreeMap.getElem?_insert, Std.ExtTreeMap.getElem?_erase, ne]
 
-private theorem drop_joinRecord (r s : AccountRecord) (hr : Fits i.toNat r) (k : Bytes32) :
-    dropSlotChange (joinRecord r s).storageChanges k i =
-      (joinRecord r { s with
+private theorem drop_combineRecord (r s : AccountRecord) (hr : RecordBelow i.toNat r)
+    (k : Bytes32) :
+    dropSlotChange (combineRecord r s).storageChanges k i =
+      (combineRecord r { s with
         storageChanges := dropSlotChange s.storageChanges k i }).storageChanges := by
   apply Std.ExtTreeMap.ext_getElem?
   intro x
@@ -237,9 +241,9 @@ private theorem drop_joinRecord (r s : AccountRecord) (hr : Fits i.toNat r) (k :
     -- Erasing this position cannot remove a change of the prefix.
     have keep : (r.storageChanges.getD k ∅ ∪ s.storageChanges.getD k ∅).erase i =
         r.storageChanges.getD k ∅ ∪ (s.storageChanges.getD k ∅).erase i :=
-      put_union (hr.slot k) false 0 _
-    rw [drop_at, joinRecord_getD, keep]
-    simp only [joinRecord, Std.ExtTreeMap.getElem?_union, Std.ExtTreeMap.getElem?_map,
+      setOrErase_union (hr.slot k) false 0 _
+    rw [drop_at, combineRecord_getD, keep]
+    simp only [combineRecord, Std.ExtTreeMap.getElem?_union, Std.ExtTreeMap.getElem?_map,
       drop_at, Std.ExtTreeMap.isEmpty_union]
     cases h : r.storageChanges[k]? with
     | none =>
@@ -256,7 +260,8 @@ private theorem drop_joinRecord (r s : AccountRecord) (hr : Fits i.toNat r) (k :
         simp [Std.ExtTreeMap.getElem?_union]
       · rfl
   · rw [drop_ne _ e]
-    simp only [joinRecord, Std.ExtTreeMap.getElem?_union, Std.ExtTreeMap.getElem?_map, drop_ne _ e]
+    simp only [combineRecord, Std.ExtTreeMap.getElem?_union, Std.ExtTreeMap.getElem?_map,
+      drop_ne _ e]
 
 private theorem Joined.storage (h : Joined p i b c) (a : Address) (k : Bytes32) (v : U256) :
     Joined p i (b.recordStorageWrite a k v) (c.recordStorageWrite a k v) := by
@@ -267,10 +272,10 @@ private theorem Joined.storage (h : Joined p i b c) (a : Address) (k : Bytes32) 
   -- A change adds a value at this position.
   split <;> apply h.modify
   · intro r s hr
-    have insert := put_union (hr.slot k) true v (s.storageChanges.getD k ∅)
-    simp only [put, ↓reduceIte] at insert
-    rw [joinRecord_getD, insert]
-    simp only [joinRecord, AccountRecord.mk.injEq, and_true]
+    have insert := setOrErase_union (hr.slot k) true v (s.storageChanges.getD k ∅)
+    simp only [setOrErase, ↓reduceIte] at insert
+    rw [combineRecord_getD, insert]
+    simp only [combineRecord, AccountRecord.mk.injEq, and_true]
     apply Std.ExtTreeMap.ext_getElem?
     intro x
     simp only [Std.ExtTreeMap.getElem?_insert, Std.ExtTreeMap.getElem?_union,
@@ -280,7 +285,7 @@ private theorem Joined.storage (h : Joined p i b c) (a : Address) (k : Bytes32) 
     refine ⟨hr.balance, hr.nonce, hr.code, fun x => ?_, fun x m hx => ?_⟩
     · by_cases e : k = x
       · subst x
-        simpa [put] using (hr.slot k).put true v
+        simpa [setOrErase] using (hr.slot k).setOrErase true v
       · simpa [Std.ExtTreeMap.getD_insert, e] using hr.slot x
     · by_cases e : k = x
       · subst x
@@ -290,8 +295,8 @@ private theorem Joined.storage (h : Joined p i b c) (a : Address) (k : Bytes32) 
       · exact hr.present x m (by simpa [Std.ExtTreeMap.getElem?_insert, e] using hx)
   -- An unchanged write adds a read and cancels only a change at this position.
   · intro r s hr
-    rw [drop_joinRecord r s hr]
-    simp only [joinRecord, AccountRecord.mk.injEq, true_and, and_true]
+    rw [drop_combineRecord r s hr]
+    simp only [combineRecord, AccountRecord.mk.injEq, true_and, and_true]
     apply Std.ExtTreeSet.ext_mem
     simp [Std.ExtTreeSet.mem_union_iff, or_left_comm]
   · intro r hr
@@ -301,8 +306,8 @@ private theorem Joined.storage (h : Joined p i b c) (a : Address) (k : Bytes32) 
         rw [Std.ExtTreeMap.getD_eq_getD_getElem?, drop_at]
         dsimp only
         split
-        · simp [Below]
-        · exact (hr.slot k).put false 0
+        · simp [KeysBelow]
+        · exact (hr.slot k).setOrErase false 0
       · rw [dropSlotChange_getD_of_ne _ _ e]
         exact hr.slot x
     · by_cases e : k = x
@@ -333,7 +338,7 @@ private theorem Joined.record (h : Joined p i b c) (tx : TransactionState) :
   · intro x _ d e step
     apply step.modify
     · intro r s _
-      simp only [joinRecord, AccountRecord.mk.injEq, true_and, and_true]
+      simp only [combineRecord, AccountRecord.mk.injEq, true_and, and_true]
       apply Std.ExtTreeSet.ext_mem
       simp [Std.ExtTreeSet.mem_insertMany_list, Std.ExtTreeSet.mem_union_iff, or_assoc]
     · exact fun _ hr => ⟨hr.balance, hr.nonce, hr.code, hr.slot, hr.present⟩
@@ -343,7 +348,7 @@ private theorem Joined.record (h : Joined p i b c) (tx : TransactionState) :
       List.foldl_rel (r := Joined p i) next fun y _ _ _ last => last.storage x.1 y.1 y.2
 
 private theorem joined_start (p : AccessListBuilder) (s : BlockState)
-    (h : Bounded i.toNat p) :
+    (h : ChangesBelow i.toNat p) :
     Joined p i ((init s).beginBlockAccessIndex i s) (p.beginBlockAccessIndex i s) := by
   refine ⟨rfl, h, h.next, ?_⟩
   simp [combine, beginBlockAccessIndex, init, union_map_empty]
@@ -351,7 +356,7 @@ private theorem joined_start (p : AccessListBuilder) (s : BlockState)
 private theorem bounded_start {fork : Fork} {env : BlockEnvironment fork} {parent : Hash32}
     {s : BlockState} {started : BodyState}
     (h : startSystemCalls env parent (.init s) = .ok started) :
-    Bounded 1 started.accessListBuilder := by
+    ChangesBelow 1 started.accessListBuilder := by
   -- Both calls share position zero, so keep the first call's records for the second.
   obtain ⟨mid, first, skipFirst, second, skipSecond⟩ := startSystemCalls_eq_ok h
   have step {x y : BodyState} {tx : TransactionState}
@@ -384,7 +389,7 @@ open AccessListBuilder
 
 variable {fork : Fork} {env : BlockEnvironment fork} {pre : State} {bal : BlockAccessList}
 
-private theorem sameResult {α ε : Type} (x : Except ε α) : ExceptRel Eq x x := by
+private theorem exceptRel_refl {α ε : Type} (x : Except ε α) : ExceptRel Eq x x := by
   cases x <;> rfl
 
 /-- The run with a fresh builder gives the ordered output once its records join the prefix. -/
@@ -393,14 +398,14 @@ private theorem applyTransaction_combine (env : BlockEnvironment fork) (index : 
     -- The position fits in 32 bits.
     (fits : index + 1 < 2 ^ 32)
     -- All changes in the prefix are at earlier positions.
-    (earlier : Bounded (index + 1) before.body.accessListBuilder) :
+    (earlier : ChangesBelow (index + 1) before.body.accessListBuilder) :
     -- Both runs give the same error or the same output after the join.
     ExceptRel (fun alone together : BodyOutput fork =>
         together = { alone with body := { alone.body with
           accessListBuilder :=
             before.body.accessListBuilder.combine alone.body.accessListBuilder } } ∧
         -- The joined records have no changes past this transaction.
-        Bounded (index + 2) together.body.accessListBuilder)
+        ChangesBelow (index + 2) together.body.accessListBuilder)
       (applyTransaction env index { before with body := .init before.block } tx)
       (applyTransaction env index before tx) := by
   have bound := UInt32.toNat_ofNat_of_lt' fits
@@ -408,9 +413,9 @@ private theorem applyTransaction_combine (env : BlockEnvironment fork) (index : 
     before.block (by rwa [bound])
   rw [applyTransaction_unfold, applyTransaction_unfold]
   -- The inclusion check sees the same gas, and the two transactions run on the same state.
-  refine ExceptRel.bind (sameResult _) ?_
+  refine ExceptRel.bind (exceptRel_refl _) ?_
   rintro included _ rfl _ _
-  refine ExceptRel.bind (sameResult _) ?_
+  refine ExceptRel.bind (exceptRel_refl _) ?_
   rintro out _ rfl _ _
   -- Only the builder can differ when the call joins the body.
   unfold BodyState.joinCall
@@ -428,7 +433,7 @@ private theorem applyTransaction_combine (env : BlockEnvironment fork) (index : 
     cases one
     cases two
     exact BodyState.mk.injEq _ _ _ _ |>.mpr ⟨states.symm, joined.eq⟩
-  split <;> refine ExceptRel.bind (sameResult _) ?_ <;>
+  split <;> refine ExceptRel.bind (exceptRel_refl _) ?_ <;>
     rintro outcome _ rfl _ _ <;> exact ⟨by rw [bodies], limit⟩
 
 /-- Run each transaction on the claimed list with its own builder, then join the records.
@@ -489,7 +494,7 @@ private theorem fold_zipIdx {α β γ ε : Type}
 theorem applyTransactionsWithSeparateBuilders_eq
     -- The block states before and after the system calls, and the transactions in order.
     {s : BlockState} {parent : Hash32} {started : BodyState} {transactions : List Transaction}
-    -- Every transaction position fits in the list.
+    -- Every transaction position fits in 32 bits.
     (fits : transactions.length < 2 ^ 32)
     -- The initial records come from the calls grouped at position zero.
     (start : startSystemCalls env parent (.init s) = .ok started) :
@@ -501,7 +506,7 @@ theorem applyTransactionsWithSeparateBuilders_eq
       accessListBuilder :=
         acc.2.reverse.foldl AccessListBuilder.combine started.accessListBuilder } }
   unfold applyTransactionsWithSeparateBuilders applyTransactionsFromAccessList
-  refine fold_zipIdx finish (fun j out => Bounded (j + 1) out.body.accessListBuilder)
+  refine fold_zipIdx finish (fun j out => ChangesBelow (j + 1) out.body.accessListBuilder)
     _ _ ?_ transactions 0 _ (by simpa) (bounded_start start)
   rintro ⟨before, builders⟩ tx j hj bound
   let state := applyAccessList pre (bal.upTo (UInt32.ofNat j))
@@ -533,25 +538,37 @@ def runTransactionsWithSeparateBuilders (pre : State) (bal : BlockAccessList)
     blockState := { preState := state, accountWrites := ∅, storageWrites := ∅
                     codeWrites := ∅, storageClears := ∅ } } }
 
-/-- From Glamsterdam, joining the separate records gives the same complete block access list. -/
-theorem build_eq_of_separateBuilders
-    -- The fork, chain configuration, block and output of the initial calls.
-    (hFork : .glamsterdam ≤ fork) (config : ChainConfig)
-    (block : Block fork Transaction) {started : BodyState}
-    -- The last position, shared by withdrawals and requests, must also fit.
-    (fits : block.transactions.length < 2 ^ 32 - 1)
-    -- The system calls at position zero start from the state before the block.
-    (start : startSystemCalls env block.header.parentHash
-      (.init { preState := pre, accountWrites := ∅, storageWrites := ∅, codeWrites := ∅
-               storageClears := ∅ }) = .ok started) :
-    -- Compare the built lists after the same final calls, including all reads.
-    let finish := fun (run : Except BlockError (BodyOutput fork)) => do
-      let output ← run
-      let final ← applyAfterTransactions hFork config env block output
-      return final.body.accessListBuilder.build
-    finish (runTransactionsWithSeparateBuilders pre bal block.transactions env started) =
-      finish (runTransactionsFromAccessList pre bal block.transactions env started) := by
-  unfold runTransactionsWithSeparateBuilders runTransactionsFromAccessList
-  rw [applyTransactionsWithSeparateBuilders_eq (by omega) start]
+/-- From Glamsterdam, a client with separate builders validates each block as the shared model. -/
+theorem stateTransitionBy_separateBuilders (hFork : .glamsterdam ≤ fork) (chain : BlockChain)
+    (block : Block fork Transaction) (checkSeal : Bool) (bal : BlockAccessList)
+    -- Every transaction position fits in 32 bits.
+    (fits : block.transactions.length < 2 ^ 32) :
+    -- The two transitions give the same result or the same error on any claimed list.
+    stateTransitionBy hFork chain block checkSeal
+        (runTransactionsWithSeparateBuilders chain.state bal block.transactions) =
+      stateTransitionBy hFork chain block checkSeal
+        (runTransactionsFromAccessList chain.state bal block.transactions) := by
+  -- The two runs agree on every output of the system calls at position zero.
+  have run (env : BlockEnvironment fork)
+      (k : BodyOutput fork → Except BlockError (BodyResult fork)) :
+      (do let started ← (startSystemCalls env block.header.parentHash
+            (.init { preState := chain.state, accountWrites := ∅, storageWrites := ∅
+                     codeWrites := ∅, storageClears := ∅ })).mapError BlockError.aborted
+          runTransactionsWithSeparateBuilders chain.state bal block.transactions env started
+            >>= k) =
+        (do let started ← (startSystemCalls env block.header.parentHash
+              (.init { preState := chain.state, accountWrites := ∅, storageWrites := ∅
+                       codeWrites := ∅, storageClears := ∅ })).mapError BlockError.aborted
+            runTransactionsFromAccessList chain.state bal block.transactions env started
+              >>= k) := by
+    cases start : startSystemCalls env block.header.parentHash _ with
+    | error => rfl
+    | ok started =>
+      change runTransactionsWithSeparateBuilders _ _ _ env started >>= k =
+        runTransactionsFromAccessList _ _ _ env started >>= k
+      unfold runTransactionsWithSeparateBuilders runTransactionsFromAccessList
+      rw [applyTransactionsWithSeparateBuilders_eq fits start]
+  unfold stateTransitionBy
+  simp only [run]
 
 end EthLib.Execution.Blocks
