@@ -1,5 +1,6 @@
 module
 
+public import EthLib.Execution.Network.SnapServing
 public import EthLib.Execution.Proofs.Network.Snap
 public import EthLib.Execution.Proofs.Network.SnapRange
 public import EthLib.Execution.Proofs.Trie.RangeComplete
@@ -245,10 +246,6 @@ theorem verifyAccountRange_whole {data : List AccountRangeWitness} {root' : Hash
     exact hstart a ha
 
 /-! ## Storage ranges -/
-
-/-- The slots of a storage trie with hashed keys, as a StorageRanges answer sends them. -/
-def storageRangeEntries (data : List (ByteArray × ByteArray)) : List (RangeEntry ByteArray) :=
-  data.map fun entry => { hash := keccak256 entry.1, data := entry.2 }
 
 /-- The whole secured storage trie passes the range check without a proof. -/
 private theorem verifyRange_storage_whole {data : List (ByteArray × ByteArray)}

@@ -7416,6 +7416,18 @@ Not yet released.
 
 ### Additions
 
+- In Lean, `storageRangesOfState` (new, `Execution/Network/SnapServing.lean`) builds the ranges and proof of a node's answer to GetStorageRanges (0x02) of snap.md from a state ([#7368](https://github.com/ethereum/EthLib/pull/7368)).
+  A node answers every request from every state and follows the serving rule (`storageRangesOfState_ok` and `servesStorageRanges_storageRangesOfState`, new, `Execution/Proofs/Network/SnapServing.lean`).
+  A different root or any missing account gives no ranges and no proof, even if the account comes after the byte limit (`storageRangesOfState_missing` for the account case).
+  A single account starts at the requested hash, inclusive.
+  Several accounts start at zero.
+  The limit hash imposes no restriction.
+  EthLib counts each 32-byte slot hash and its encoded word, keeps the slot that reaches or passes the soft limit and excludes proof bytes.
+  Only a partial last range carries a proof, including an empty suffix of a nonempty trie (`storageRangesOfState_proof`).
+  For a nonempty request for present accounts at the state's root, the verifier reports whether another slot follows in the last account served (`verifyStorageRanges_storageRangesOfState`).
+  The alternatives are Keccak-256 collisions between addresses, between slot keys of one requested account or between proof nodes.
+  `storageRangeEntries` moves unchanged from `Execution/Proofs/Network/SnapRangeComplete.lean` to `Execution/Network/SnapServing.lean` and remains available through its original import.
+
 - In Lean, from Gloas, `verifyBackfilledExecutionPayloadEnvelope` (new, `Consensus/ReqResp/EnvelopeServing.lean`) checks a payload envelope below the weak subjectivity checkpoint against its block and the next block of the canonical chain ([#7366](https://github.com/ethereum/EthLib/pull/7366)).
   The next bid must build on the payload, the envelope must match the block and the engine must accept the block hash (`verifyBackfilledExecutionPayloadEnvelope_ok_iff`, new, `Consensus/Proofs/ReqResp/EnvelopeServing.lean`).
   `verifyBackfilledExecutionPayloadEnvelopeSignature` (new, `Consensus/ReqResp/EnvelopeServing.lean`) checks the signature separately for a self-build or a builder whose deposit predates the block epoch (`verifyBackfilledExecutionPayloadEnvelopeSignature_ok_iff`, new, same proof file).
