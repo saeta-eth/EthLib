@@ -15206,8 +15206,17 @@ The system calls at the start have position 0, and the transactions have the pos
 No run reads a write of another one, so a client can run them at the same time.
 The check of the gas that the block has left goes from run to run, in the order of the block.
 The model also passes one builder of the list from run to run.
-A client can give each run a builder of its own and join the records, since each run writes only at its own position.
-No theorem says that the joined records are those of the model.
+
+A client can instead give each transaction its own builder and join the records in block order.
+The join keeps every accessed address and collects the read keys and the changes at each position.
+Only when the builder produces the list does it omit a read key that has a change anywhere in the block.
+For example, suppose the transactions at positions 1 and 3 read a slot and the one at position 2 changes it.
+The list shows only the change at 2.
+
+After the system calls at position 0, the two models give the same transaction output or the same error for any claimed list (`applyTransactionsWithSeparateBuilders_eq`, `Execution/Proofs/Blocks/JoinedAccessList.lean`).
+This needs fewer than `2^32` transactions so that their positions fit.
+From Glamsterdam, the transition of a block with separate builders then equals the one with the shared builder, on any claimed list (`stateTransitionBy_separateBuilders`, same file).
+Calls at the same position still share a builder, and both models check gas in order.
 
 The list is a claim, so these runs can start from wrong values.
 The type of a list allows any claim, and the protocol gives a client a list whose hash is in the header ([EIP-7928](https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7928.md#block-structure-modification)).
