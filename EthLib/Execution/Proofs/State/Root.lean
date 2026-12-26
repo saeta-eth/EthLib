@@ -628,7 +628,10 @@ theorem stateRoot_binding (hash : ByteArray → Hash32) {state₁ state₂ : Sta
 
 The keys and RLP values of [Yellow Paper §4.1][yp] meet the size bounds for trie construction.
 
+The byte bounds come from the RLP of [Yellow Paper Appendix B][rlp].
+
 [yp]: https://github.com/ethereum/yellowpaper/blob/efc5f9a1f356cba376c978eedb63cb0363c2aa85/Paper.tex#L257-L300
+[rlp]: https://github.com/ethereum/yellowpaper/blob/efc5f9a1f356cba376c978eedb63cb0363c2aa85/Paper.tex#L1578-L1625
 -/
 
 /-- Short keys and short nonempty encodings suffice, whatever the number of entries. -/
@@ -650,7 +653,7 @@ theorem storageRoot_exists_ok (hash : ByteArray → Hash32) (storage : Std.ExtTr
   simp only [storageRoot_eq_ok_iff, storageEntries]
   apply root_exists_of_mapM
   rintro ⟨key, word⟩ _
-  -- After zero words are filtered out, each remaining word encodes to at most 33 bytes.
+  -- Every word, zero included, has a nonempty encoding of at most 33 bytes.
   obtain ⟨bytes, encoded, bound⟩ := encode_scalar_exists_ok _ word.isLt
   refine ⟨(⟨key.toArray⟩, bytes), ?_, by simp [ByteArray.size], one_le_encode_size _ _ encoded,
     Nat.lt_of_le_of_lt bound (by decide)⟩
@@ -658,8 +661,12 @@ theorem storageRoot_exists_ok (hash : ByteArray → Hash32) (storage : Std.ExtTr
   simp only [encoded]
   rfl
 
-/-- Each of the four fields takes at most 33 bytes and the RLP list prefix at most 9. -/
-private theorem encodeAccount_exists_ok (account : Account) (storageHash : Hash32) :
+/-- An account encodes to at most 141 bytes.
+
+Each of the four fields takes at most 33 bytes: a prefix byte and at most 32 bytes.
+
+The list prefix takes at most 9 bytes: a byte and a length below `2^64`. -/
+theorem encodeAccount_exists_ok (account : Account) (storageHash : Hash32) :
     ∃ bytes, encodeAccount account storageHash = .ok bytes ∧ bytes.size ≤ 4 * 33 + 9 := by
   have hash_encodes (h : Hash32) : ∃ e, Codec.encode h = .ok e ∧ e.size ≤ 33 := by
     have size : (⟨h.toArray⟩ : ByteArray).size = 32 := h.size_toArray

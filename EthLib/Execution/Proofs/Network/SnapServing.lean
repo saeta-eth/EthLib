@@ -232,16 +232,8 @@ theorem servesAccountRange_accountRangeOfState {state : State} {held root start 
 private theorem encodeAccount_size_lt {account : Account} {storageRoot : Hash32} {full : ByteArray}
     -- The bytes are the encoding of the account with a storage root.
     (h : encodeAccount account storageRoot = .ok full) : full.size < 2 ^ 32 := by
-  have shape : account.toItem storageRoot = .list [.bytes (bigEndian account.nonce.toNat),
-      .bytes (bigEndian account.balance.toNat), .bytes ⟨storageRoot.toArray⟩,
-      .bytes ⟨account.codeHash.toArray⟩] := rfl
-  have bound := (encode_size_bounds (account.toItem storageRoot) full h).2
-  have nonce := bigEndian_size_le account.nonce.toNat 8 account.nonce.toNat_lt
-  have balance := bigEndian_size_le account.balance.toNat 32 account.balance.isLt
-  have root : (⟨storageRoot.toArray⟩ : ByteArray).size = 32 := storageRoot.size_toArray
-  have code : (⟨account.codeHash.toArray⟩ : ByteArray).size = 32 := account.codeHash.size_toArray
-  simp only [shape, Item.leafByteCount, Item.leafByteCountList, Item.nodeCount,
-    Item.nodeCountList] at bound
+  obtain ⟨bytes, encoded, bound⟩ := encodeAccount_exists_ok account storageRoot
+  cases h.symm.trans encoded
   omega
 
 /-- A node whose state has a root gives an answer to every request. -/

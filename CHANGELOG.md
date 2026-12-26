@@ -9,8 +9,9 @@ Not yet released.
 
 ### Proof additions
 
-- In Lean, `eth_getProof` returns an answer whenever the block resolves and the request has at most 1024 storage keys (`ChainView.accountProof_exists_ok`, new, `Execution/Proofs/Rpc/Proof.lean`).
+- In Lean, `eth_getProof` returns an answer whenever the block resolves and the request has at most 1024 storage keys (`ChainView.accountProof_exists_ok`, new, `Execution/Proofs/Rpc/Proof.lean`) ([#7364](https://github.com/ethereum/EthLib/pull/7364)).
   Every storage map and every execution state has a root (`storageRoot_exists_ok` and `stateRoot_exists_ok`, new, `Execution/Proofs/State/Root.lean`).
+  An account encodes to at most 141 bytes in RLP (`encodeAccount_exists_ok`, new, same file).
   The state itself gives an answer for any address and any list of keys (`AccountProof.ofState_exists_ok`, new, `Execution/Proofs/State/AccountProofOfState.lean`).
   Constructing the answer does not establish that the state root matches the block header.
 

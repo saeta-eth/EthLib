@@ -738,25 +738,6 @@ private theorem storageRoot_underHashes {slots : Std.ExtTreeMap Bytes32 U256}
     (by rw [Std.ExtTreeMap.toList_filter, Std.ExtTreeMap.toList_filter]; exact order)
     (fun _ => bytes)
 
-/-- Each of the four account fields encodes to at most 33 bytes, so the list encodes. -/
-private theorem account_encodes (account : Account) (storageHash : Hash32) :
-    ∃ e, encodeAccount account storageHash = .ok e := by
-  have hash_encodes (hash : Hash32) :
-      ∃ e, Codec.encode hash = .ok e ∧ e.size ≤ 33 := by
-    have size : (⟨hash.toArray⟩ : ByteArray).size = 32 := by simp [ByteArray.size]
-    obtain ⟨e, he, -, bound⟩ := encode_bytes_exists_ok ⟨hash.toArray⟩ (by omega)
-    exact ⟨e, he, by have := bound (by omega); omega⟩
-  show ∃ e, encode (.list [Codec.toItem account.nonce, Codec.toItem account.balance,
-    Codec.toItem storageHash, Codec.toItem account.codeHash]) = .ok e
-  refine (encode_list_exists_ok_of_size_le 33 _ ?_ (by simp)).imp fun _ h => h.1
-  intro item member
-  simp only [List.mem_cons, List.not_mem_nil, or_false] at member
-  rcases member with rfl | rfl | rfl | rfl
-  · exact encode_scalar_exists_ok _ (by have := account.nonce.toNat_lt; omega)
-  · exact encode_scalar_exists_ok _ account.balance.isLt
-  · exact hash_encodes _
-  · exact hash_encodes _
-
 /-- The flat state gives the state root unless the search returns two keys with one hash. -/
 theorem stateRoot_ofState (state : State) :
     -- The flat state gives the same result as the state keyed by addresses and slot keys.
@@ -790,7 +771,8 @@ theorem stateRoot_ofState (state : State) :
     obtain ⟨digest, hashed⟩ := Classical.axiomOfChoice fun hash =>
       storageRoot_ok ((ofState state).storage.getD hash ∅)
     obtain ⟨value, encoded⟩ := Classical.axiomOfChoice fun hash =>
-      Classical.axiomOfChoice fun account => account_encodes account (digest hash)
+      Classical.axiomOfChoice fun account =>
+        (encodeAccount_exists_ok account (digest hash)).imp fun _ h => h.1
     have ordinary : stateEntries keccak256 state = .ok (state.accounts.toList.map fun (a, v) =>
         (⟨a.toArray⟩, value (keyHash a) v)) := by
       rw [stateEntries_eq keccak256]

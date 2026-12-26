@@ -351,7 +351,7 @@ EthLib sets its limit at the minimum that the [method][method] requires.
 
 [method]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/eth/state.yaml#L165-L180 -/
 theorem accountProof_exists_ok {v : ChainView} {p : BlockParam} {r : BlockRecord}
-    (hres : v.resolve p = .ok (some r)) (a : Address) {keys : List StorageKey}
+    (a : Address) {keys : List StorageKey} (hres : v.resolve p = .ok (some r))
     (hle : keys.length ≤ 1024) : ∃ answer, v.accountProof a keys p = .ok answer := by
   obtain ⟨answer, made⟩ := AccountProof.ofState_exists_ok keccak256 r.postState a keys
   simp only [accountProof_of_le p hle]

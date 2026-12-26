@@ -3879,8 +3879,7 @@ This construction is the path of Python `trie.root`, through `Execution/Exports/
 `rootExport_of_root` proves the converse, so the two variants apply to the output of Python `trie.root`.
 
 Every storage map and every execution state has a root for any hash function (`storageRoot_exists_ok` and `stateRoot_exists_ok`, `Execution/Proofs/State/Root.lean`).
-The storage trie omits zero words.
-The remaining words and the accounts have nonempty RLP encodings.
+Every word and every account has a nonempty RLP encoding.
 Each key and each encoded value has fewer than `2^32` bytes, so `root_exists_ok_iff` (`Execution/Proofs/Trie/Total.lean`) gives a root.
 This needs no bound on the number of entries.
 
@@ -3985,8 +3984,8 @@ It judges one answer, so it cannot express that a node must always respond.
 For a state with a root, the answer follows `servesAccountRange`, the rule for accounts (`servesAccountRange_accountRangeOfState`, `Execution/Proofs/Network/SnapServing.lean`).
 The function takes its accounts from `accountRangeWanted`, the list of that rule, so this holds largely by construction.
 The rule leaves the proof to the range check above.
-The function answers every request from every state.
-`stateRoot_exists_ok` supplies the root that `accountRangeOfState_ok` assumes.
+The function answers every request from such a state (`accountRangeOfState_ok`, same file).
+`stateRoot_exists_ok` gives every state a root, so with it the function answers every request.
 If its root is the root of the request, the range check accepts the answer (`verifyAccountRange_accountRangeOfState`, same file).
 The check then says whether the state has more accounts after those sent.
 It does not read the limit hash, so only the rule covers that hash.
