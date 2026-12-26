@@ -9,6 +9,12 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, `eth_getProof` returns an answer whenever the block resolves and the request has at most 1024 storage keys (`ChainView.accountProof_exists_ok`, new, `Execution/Proofs/Rpc/Proof.lean`) ([#7364](https://github.com/ethereum/EthLib/pull/7364)).
+  Every storage map and every execution state has a root (`storageRoot_exists_ok` and `stateRoot_exists_ok`, new, `Execution/Proofs/State/Root.lean`).
+  Every account has an RLP encoding, of at most 141 bytes (`encodeAccount_exists_ok`, new, same file).
+  The state itself gives an answer for any address and any list of keys (`AccountProof.ofState_exists_ok`, new, `Execution/Proofs/State/AccountProofOfState.lean`).
+  Constructing the answer does not establish that the state root matches the block header.
+
 - In Lean, from Berlin to before Glamsterdam, a call that sends no value of its own halts out of gas below the price of its accesses and memory growth, when the state holds the code along its route ([#7356](https://github.com/ethereum/EthLib/pull/7356)).
   `price_shortG_of_callStep_of_routes` (new, `Execution/Proofs/Evm/Logic/FaultTables.lean`) gives this rule over the steps from frames monotone in gas, so the step also fails with less gas.
   `price_short_of_callStep_of_routes` (new, same file) gives the plain triple; both use one counter of gas.
@@ -7694,6 +7700,9 @@ Not yet released.
   `traceOn` (new, `Execution/Exports/Transactions.lean`) is the run step of the EIP-3155 export, and `logsHashOf` (new, same file) is the logs step of `runOf`; the state test runner shares both.
 
 ### Changes that break callers
+
+- `accountRangeOfState_ok` (`Execution/Proofs/Network/SnapServing.lean`) takes the state explicitly and no longer assumes that it has a root ([#7364](https://github.com/ethereum/EthLib/pull/7364)).
+  Drop the root argument from callers.
 
 - `eth_feeHistory` selects each reward at the integer gas threshold of its percentile ([#7354](https://github.com/ethereum/EthLib/pull/7354)).
   For the gas `G` of the receipts and a percentile `p`, the threshold is `G * p / 100` in binary64 arithmetic, truncated (`Percentile.gasThreshold`, new, `Execution/Rpc/Fees.lean`).

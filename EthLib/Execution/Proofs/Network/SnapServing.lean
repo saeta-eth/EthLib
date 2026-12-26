@@ -13,7 +13,7 @@ import EthLib.Execution.Proofs.Trie.Total
 
 The answer from a state with a root follows the rule for its request.
 
-A node whose state has a root answers every request.
+A node answers every request, from every state.
 
 If that root is the root of the request, the requester accepts the answer.
 
@@ -232,26 +232,18 @@ theorem servesAccountRange_accountRangeOfState {state : State} {held root start 
 private theorem encodeAccount_size_lt {account : Account} {storageRoot : Hash32} {full : ByteArray}
     -- The bytes are the encoding of the account with a storage root.
     (h : encodeAccount account storageRoot = .ok full) : full.size < 2 ^ 32 := by
-  have shape : account.toItem storageRoot = .list [.bytes (bigEndian account.nonce.toNat),
-      .bytes (bigEndian account.balance.toNat), .bytes ⟨storageRoot.toArray⟩,
-      .bytes ⟨account.codeHash.toArray⟩] := rfl
-  have bound := (encode_size_bounds (account.toItem storageRoot) full h).2
-  have nonce := bigEndian_size_le account.nonce.toNat 8 account.nonce.toNat_lt
-  have balance := bigEndian_size_le account.balance.toNat 32 account.balance.isLt
-  have root : (⟨storageRoot.toArray⟩ : ByteArray).size = 32 := storageRoot.size_toArray
-  have code : (⟨account.codeHash.toArray⟩ : ByteArray).size = 32 := account.codeHash.size_toArray
-  simp only [shape, Item.leafByteCount, Item.leafByteCountList, Item.nodeCount,
-    Item.nodeCountList] at bound
+  obtain ⟨bytes, encoded, bound⟩ := encodeAccount_exists_ok account storageRoot
+  cases h.symm.trans encoded
   omega
 
-/-- A node whose state has a root gives an answer to every request. -/
-theorem accountRangeOfState_ok {state : State} {held : Hash32}
-    -- Assumed of the state of the node: it has a root, here `held`.
-    (hheld : stateRoot keccak256 state = .ok held)
+/-- A node gives an answer to every request, from every state. -/
+theorem accountRangeOfState_ok (state : State)
     -- Take any request, also one for another root.
     (root start limit : Hash32) (responseBytes : Nat) :
     -- The node gives an answer.
     ∃ answer, accountRangeOfState state root start limit responseBytes = .ok answer := by
+  -- Every state has a root, here `held`.
+  obtain ⟨held, hheld⟩ := stateRoot_exists_ok keccak256 state
   by_cases other : held = root
   · subst other
     obtain ⟨data, hstored, -⟩ := accountsByHash_eq_witnesses hheld

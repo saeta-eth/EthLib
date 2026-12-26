@@ -250,7 +250,7 @@ A node builds its answer so, with the proofs that the tries of the state give.
 
 An address with no account has zero fields, and each slot the word `0` with no proof node.
 
-The answer fails when a trie of the state cannot be encoded. -/
+Every state gives an answer, for any hash function. -/
 def ofState (hash : ByteArray → Hash32) (state : State) (address : Address)
     (keys : List StorageKey) : Except TrieError AccountProof := do
   -- The proof of the address in the state trie, which shows the account or its absence.

@@ -3877,6 +3877,12 @@ Otherwise the first trie is secured, and `findPathCollision` returns two of its 
 This construction is the path of Python `trie.root`, through `Execution/Exports/Trie.lean`.
 `root_of_rootExport` (`Execution/Proofs/Exports/Trie.lean`) proves that the export returns the root of this trie, built from its decoded pairs.
 `rootExport_of_root` proves the converse, so the two variants apply to the output of Python `trie.root`.
+
+Every storage map and every execution state has a root for any hash function (`storageRoot_exists_ok` and `stateRoot_exists_ok`, `Execution/Proofs/State/Root.lean`).
+Every word and every account has a nonempty RLP encoding.
+Each key and each encoded value has fewer than `2^32` bytes, so `root_exists_ok_iff` (`Execution/Proofs/Trie/Total.lean`) gives a root.
+This needs no bound on the number of entries.
+
 The state and storage roots in `Execution/State/Root.lean` build tries directly, and `stateEntries_nodup` and `storageEntries_nodup` (`Execution/Proofs/State/Root.lean`) supply their distinct keys.
 `root_binding_secured` (`Execution/Proofs/Trie/Binding.lean`) applies `root_binding` to two secured tries with distinct keys and one root.
 The two tries give every key one value, or `findSecuredCollision` returns a collision in the proofs of the key or among the keys.
@@ -3978,9 +3984,9 @@ It judges one answer, so it cannot express that a node must always respond.
 For a state with a root, the answer follows `servesAccountRange`, the rule for accounts (`servesAccountRange_accountRangeOfState`, `Execution/Proofs/Network/SnapServing.lean`).
 The function takes its accounts from `accountRangeWanted`, the list of that rule, so this holds largely by construction.
 The rule leaves the proof to the range check above.
-The function answers every request from such a state (`accountRangeOfState_ok`, same file).
-No theorem proves that every state has a root, so the three theorems keep it as a hypothesis.
-If its root is the root of the request, the range check accepts the answer (`verifyAccountRange_accountRangeOfState`, same file).
+The function answers every request from every state (`accountRangeOfState_ok`, same file).
+Its proof takes the root of the state from `stateRoot_exists_ok` (`Execution/Proofs/State/Root.lean`).
+If the root of the state is the root of the request, the range check accepts the answer (`verifyAccountRange_accountRangeOfState`, same file).
 The check then says whether the state has more accounts after those sent.
 It does not read the limit hash, so only the rule covers that hash.
 The only other cases of the last theorem are Keccak-256 collisions: two addresses of the state, or two nodes of the proof, with one hash.
@@ -4031,24 +4037,31 @@ The keys must match in order, including repetitions and the [return form](https:
 `verifyAccountProofFor_eq_error_iff` gives the first failure among the address, the keys and the proof.
 The caller must trust the root of the chosen block.
 
-The node's side is `AccountProof.ofState`: the answer that a state gives, with the proofs of its own tries.
-For an address with no account it reads no storage, and gives the answer that the text fixes.
+The node builds the answer from the tries of its state with `AccountProof.ofState`.
+`AccountProof.ofState_exists_ok` (`Execution/Proofs/State/AccountProofOfState.lean`) proves that every state gives an answer for any address and any list of storage keys.
+For a missing account the node ignores any storage at that address and gives the answer that the method specifies.
 Each slot gives back its key in the form of the request: 32 bytes for a key of 63 or 64 hex digits, and a number otherwise.
 `ChainView.accountProof` (`Execution/Rpc/Proof.lean`) serves it as `eth_getProof` at the block that the parameter names.
-It prepares the storage trie once, and takes the proof of each slot from it.
+For an account in the state, it prepares the storage trie once and takes the proof of each slot from it.
 `getProof_of_prepareProof` (`Execution/Proofs/Trie/Proof.lean`) shows that this proof is the one that `getProof` gives.
-A request with more than 1024 storage keys gets `-32602` before any trie is read (`accountProof_tooManyKeys`), and one with at most 1024 is served (`accountProof_of_le`).
+
+A request with more than 1024 storage keys gets `-32602` before block resolution (`accountProof_tooManyKeys`).
+A request with at most 1024 keys proceeds to block resolution (`accountProof_of_le`).
+If the parameter resolves to a block, the node returns an answer (`accountProof_exists_ok`, `Execution/Proofs/Rpc/Proof.lean`).
+Repeated keys count separately and appear in request order (`accountProof_agree`).
 The method requires a node to take at least 1024 keys, and lets it limit the number above that.
 So the limit of 1024 is a choice of EthLib, the least that the method allows.
-`verify_ofState` (`Execution/Proofs/State/AccountProofOfState.lean`) proves completeness: the answer passes the check against the state root.
-It reports the account present exactly when the state has it, and, for a present account, each slot set exactly when its word is not zero.
+
+That the node gives an answer says nothing about the root that the caller checks it against.
+`verify_ofState` (`Execution/Proofs/State/AccountProofOfState.lean`) proves that the answer passes the check against the root of the same state unless the hash collides.
+The check reports the account present exactly when the state has it, and, for a present account, each slot set exactly when its word is not zero.
 The theorem does not assume distinct key hashes.
 When the answer does not pass, the search `findAnswerCollision` returns two keys with one hash.
 It reads the address, the addresses of the state, the slots asked for and the storage keys of the address.
 `Valid.verify_accountProof` applies it to a canonical block of a valid view, against the state root of its header.
 `verifyAccountProofFor_accountProof` proves that, for the answer of a node, only the proof check can fail.
 Rewriting `Valid.verify_accountProof` with it gives the same result when the client also checks the request.
-An answer at the pending block or at a block off the canonical chain is not covered, since the view does not check their states.
+This guarantee about the header excludes pending and noncanonical blocks, since the view does not check their states.
 `accountProof_agree` proves that the balance and the nonce of the answer are those of `eth_getBalance` and `eth_getTransactionCount` at the same block.
 For an account in the state, it proves that the words are those of `eth_getStorageAt`.
 `accountProof_absent` proves that for an address with no account, the answer has zero hashes and each slot the word 0 with an empty proof.

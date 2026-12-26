@@ -5,6 +5,8 @@ public import EthLib.Execution.State.Root
 public import EthLib.Execution.State.Tracker
 public import EthLib.Execution.Proofs.Trie.Binding
 import EthLib.Execution.Proofs.State.Account
+import EthLib.Execution.Proofs.Trie.Total
+import EthLib.Serialization.Proofs.Rlp.Scalar
 
 /-!
 # Proofs: the state and storage roots
@@ -621,5 +623,79 @@ theorem stateRoot_binding (hash : ByteArray → Hash32) {state₁ state₂ : Sta
     have hn₂ : address ∉ state₂.accounts := fun h => hmem_keys (.inr h)
     rw [Std.ExtTreeMap.getElem?_eq_none hn₁, Std.ExtTreeMap.getElem?_eq_none hn₂]
     exact ⟨rfl, fun h => absurd h hn₁⟩
+
+/-! ## Existence of the roots
+
+The keys and RLP values of [Yellow Paper §4.1][yp] meet the size bounds for trie construction.
+
+The byte bounds come from the RLP of [Yellow Paper Appendix B][rlp].
+
+[yp]: https://github.com/ethereum/yellowpaper/blob/efc5f9a1f356cba376c978eedb63cb0363c2aa85/Paper.tex#L257-L300
+[rlp]: https://github.com/ethereum/yellowpaper/blob/efc5f9a1f356cba376c978eedb63cb0363c2aa85/Paper.tex#L1578-L1625
+-/
+
+/-- Short keys and short nonempty encodings suffice, whatever the number of entries. -/
+private theorem root_exists_of_mapM {α ε : Type} (hash : ByteArray → Hash32) (xs : List α)
+    (f : α → Except ε (ByteArray × ByteArray))
+    (each : ∀ x ∈ xs, ∃ entry, f x = .ok entry ∧
+      entry.1.size < 2 ^ 32 ∧ 0 < entry.2.size ∧ entry.2.size < 2 ^ 32) :
+    ∃ digest entries, xs.mapM f = .ok entries ∧
+      root hash { secured := true, data := entries } = .ok digest := by
+  obtain ⟨entries, made, bounds⟩ := mapM_exists_ok_forall xs each
+  obtain ⟨digest, hroot⟩ := (root_exists_ok_iff hash { secured := true, data := entries }
+    (fun entry h => ⟨(bounds entry h).1, (bounds entry h).2.2⟩)).mpr
+    (fun entry h => Nat.ne_of_gt (bounds entry h).2.1)
+  exact ⟨digest, entries, made, hroot⟩
+
+/-- Every storage map has a root, for any hash function. -/
+theorem storageRoot_exists_ok (hash : ByteArray → Hash32) (storage : Std.ExtTreeMap Bytes32 U256) :
+    ∃ digest, storageRoot hash storage = .ok digest := by
+  simp only [storageRoot_eq_ok_iff, storageEntries]
+  apply root_exists_of_mapM
+  rintro ⟨key, word⟩ _
+  -- Every word that reaches the trie has a nonempty encoding of at most 33 bytes.
+  obtain ⟨bytes, encoded, bound⟩ := encode_scalar_exists_ok _ word.isLt
+  refine ⟨(⟨key.toArray⟩, bytes), ?_, by simp [ByteArray.size], one_le_encode_size _ _ encoded,
+    Nat.lt_of_le_of_lt bound (by decide)⟩
+  change Codec.encode word = .ok bytes at encoded
+  simp only [encoded]
+  rfl
+
+/-- Every account has an RLP encoding, of at most 141 bytes.
+
+Each of the four fields takes at most 33 bytes: a prefix byte and at most 32 bytes.
+
+The list prefix takes at most 9 bytes, the bound for any list: a byte and a length below `2^64`.
+-/
+theorem encodeAccount_exists_ok (account : Account) (storageHash : Hash32) :
+    ∃ bytes, encodeAccount account storageHash = .ok bytes ∧ bytes.size ≤ 4 * 33 + 9 := by
+  have hash_encodes (h : Hash32) : ∃ e, Codec.encode h = .ok e ∧ e.size ≤ 33 := by
+    have size : (⟨h.toArray⟩ : ByteArray).size = 32 := h.size_toArray
+    obtain ⟨e, he, -, short⟩ := encode_bytes_exists_ok ⟨h.toArray⟩ (by omega)
+    exact ⟨e, he, by have := short (by omega); omega⟩
+  apply encode_list_exists_ok_of_size_le 33 [Codec.toItem account.nonce,
+    Codec.toItem account.balance, Codec.toItem storageHash, Codec.toItem account.codeHash]
+  · intro item member
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at member
+    rcases member with rfl | rfl | rfl | rfl
+    · exact encode_scalar_exists_ok _ (by have := account.nonce.toNat_lt; omega)
+    · exact encode_scalar_exists_ok _ account.balance.isLt
+    · exact hash_encodes _
+    · exact hash_encodes _
+  · simp
+
+/-- Every state has a root, for any hash function. -/
+theorem stateRoot_exists_ok (hash : ByteArray → Hash32) (state : State) :
+    ∃ digest, stateRoot hash state = .ok digest := by
+  simp only [stateRoot_eq_ok_iff, stateEntries_eq]
+  apply root_exists_of_mapM
+  rintro ⟨address, account⟩ _
+  -- The state trie stores the account with its storage root, even for empty storage.
+  obtain ⟨storageHash, hroot⟩ := storageRoot_exists_ok hash (state.storage.getD address ∅)
+  obtain ⟨bytes, encoded, bound⟩ := encodeAccount_exists_ok account storageHash
+  refine ⟨(⟨address.toArray⟩, bytes), ?_, by simp [ByteArray.size], one_le_encode_size _ _ encoded,
+    Nat.lt_of_le_of_lt bound (by decide)⟩
+  simp only [hroot, ok_bind, encoded, mapError_ok_bind]
+  rfl
 
 end EthLib.Execution.State
